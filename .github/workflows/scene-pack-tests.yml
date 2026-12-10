@@ -67,6 +67,12 @@ jobs:
           INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
           TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
         run: python -m unittest discover -s tests -p 'test_asset_quota_postgres.py' -v
+      - name: Verify standalone Cloud API startup and route surface
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-standalone-smoke
+        run: python -m unittest discover -s tests -p 'test_cloud_standalone.py' -v
       - name: Run Scene Pack and backend unit tests
         env:
           PYTHONPATH: ${{ github.workspace }}
