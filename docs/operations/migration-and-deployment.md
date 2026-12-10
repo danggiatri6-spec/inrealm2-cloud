@@ -19,9 +19,20 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_REDIS_URL` | Redis connection URL for shared sliding-window rate limiting. Required in production. |
 | `INREALM_DATABASE_URL` | PostgreSQL connection URL using `postgresql+psycopg://`. Required in production. |
 | `INREALM_ENV` | Set to `production` for deployed environments; defaults to `development`. |
-| `INREALM_DATA_DIR` | Writable persistent data directory for local development storage. |\n| `INREALM_STORAGE_BACKEND` | Set to `s3` in production; local filesystem is development/test only. |\n| `INREALM_S3_BUCKET` | Private object-storage bucket name; required in production. |\n| `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |\n| `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |\n| `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
+| `INREALM_DATA_DIR` | Writable persistent data directory for local development storage. |
+| `INREALM_STORAGE_BACKEND` | Set to `s3` in production; local filesystem is development/test only. |
+| `INREALM_S3_BUCKET` | Private object-storage bucket name; required in production. |
+| `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |
+| `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |
+| `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
 
 Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL with sslmode=require or stronger, Redis over rediss://, a private S3-compatible object bucket (HTTPS endpoint when custom), backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
+
+## Health checks
+
+- `GET /api/health/live` (also retained at `/api/health`) is a liveness probe. It confirms only that the API process can answer requests.
+- `GET /api/health/ready` is a readiness probe. It executes a database query and, when Redis is configured, pings Redis. A dependency failure returns HTTP 503.
+- Production orchestrators should use readiness for traffic admission and liveness for process restart decisions. Do not expose credentials or connection details in probe responses.
 
 ## Owner credential model
 
@@ -72,7 +83,7 @@ This is a source migration baseline, not a production release. The following req
 
 - [ ] Cloud CI passes for all backend and Scene Pack tests, including Alembic bootstrap.
 - [ ] Cloud API starts independently without `web/viewer` or `web/owner` directories.
-- [ ] Health, owner provisioning/auth/revocation, Scene CRUD, revisions, asset upload/delivery, gateway create/revoke, and SL presence handoff pass integration tests.
+- [ ] Liveness/readiness, owner provisioning/auth/revocation, Scene CRUD, revisions, asset upload/delivery, gateway create/revoke, and SL presence handoff pass integration tests.
 - [ ] PostgreSQL migration, backup/restore and concurrent access tests pass.
 - [ ] Redis-backed rate-limit tests pass and production Redis connectivity/load tests are completed.
 - [ ] Viewer uses configured HTTPS Cloud API base URL; no dependency on local FastAPI or same-origin relative API paths remains.
