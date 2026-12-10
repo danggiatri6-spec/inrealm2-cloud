@@ -26,9 +26,8 @@ else
   source "$ROOT/.venv/bin/activate"
 fi
 
-echo "Starting InRealm2 on http://127.0.0.1:8000"
+echo "Starting InRealm2 Cloud API on http://127.0.0.1:8000"
 echo "API docs:   http://127.0.0.1:8000/docs"
-echo "Owner UI:   http://127.0.0.1:8000/owner/"
 echo "Data dir:   $INREALM_DATA_DIR"
 echo "Owner key:  $INREALM_OWNER_API_KEY"
 exec uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 --reload
