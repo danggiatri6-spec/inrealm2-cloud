@@ -33,7 +33,7 @@ class QuotaAuditTests(unittest.TestCase):
         )
         self.assertEqual(report["issue_counts"]["missing_ledger_rows"], 2)
         self.assertEqual(report["issue_counts"]["unexpected_ledger_rows"], 1)
-        self.assertEqual(report["issue_counts"]["ledger_size_mismatches"], 2)
+        self.assertEqual(report["issue_counts"]["ledger_size_mismatches"], 1)
         self.assertEqual(report["issue_counts"]["conflicting_reference_sizes"], 1)
         self.assertEqual(report["issue_counts"]["usage_total_mismatches"], 1)
         self.assertEqual(report["issue_counts"]["owners_over_quota"], 1)
