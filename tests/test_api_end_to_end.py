@@ -102,7 +102,10 @@ class CloudApiEndToEndTests(unittest.TestCase):
         with ExitStack() as stack:
             stack.enter_context(patch(
                 "backend.app.storage.put_bytes",
-                side_effect=lambda data: stored.setdefault(sha256(data).hexdigest(), data),
+                side_effect=lambda data: (
+                    stored.__setitem__(sha256(data).hexdigest(), data)
+                    or sha256(data).hexdigest()
+                ),
             ))
             stack.enter_context(patch(
                 "backend.app.storage.get_bytes",
