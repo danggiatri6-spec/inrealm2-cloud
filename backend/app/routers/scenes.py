@@ -17,6 +17,8 @@ from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneU
 from ..security import new_opaque_id, require_owner
 from .. import storage
 from ..services.asset_quota import register_asset
+from ..services.digest_lock import digest_lock
+from ..services.upload_intents import build_upload_intent, transition_upload_intent
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
 
@@ -215,26 +217,60 @@ async def upload_asset(
     # the database transaction before writing the object. This prevents a
     # quota-rejected upload from creating an unbilled storage object.
     digest = storage.sha256_bytes(data)
-    try:
-        register_asset(
-            db,
-            owner_id=owner_id,
-            scene_id=scene_id,
-            asset_path=asset_path,
-            sha256=digest,
-            size_bytes=len(data),
-            media_type=media,
-        )
-        storage.put_bytes(data)
+    intent_id = new_opaque_id("upload_")
+    intent = build_upload_intent(
+        intent_id=intent_id, sha256=digest, owner_id=owner_id,
+        scene_id=scene_id, asset_path=asset_path, size_bytes=len(data),
+        media_type=media,
+    )
+
+    # Persist the intent before object-store I/O. The dedicated digest lock
+    # remains held across ORM commits and storage writes.
+    with digest_lock(digest):
+        db.add(intent)
         db.commit()
-    except ValueError as exc:
-        db.rollback()
-        if "exceeds" in str(exc).lower():
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        raise
-    except Exception:
-        db.rollback()
-        raise
+        try:
+            register_asset(
+                db, owner_id=owner_id, scene_id=scene_id,
+                asset_path=asset_path, sha256=digest,
+                size_bytes=len(data), media_type=media,
+            )
+            storage.put_bytes(data)
+            if not transition_upload_intent(
+                db, intent_id=intent_id, expected_state="pending", next_state="stored",
+            ):
+                raise RuntimeError("Upload intent changed before storage commit")
+            # Asset/quota rows and the stored intent become durable together.
+            db.commit()
+            if not transition_upload_intent(
+                db, intent_id=intent_id, expected_state="stored", next_state="committed",
+            ):
+                raise RuntimeError("Upload intent changed before finalization")
+            db.commit()
+        except ValueError as exc:
+            db.rollback()
+            try:
+                if transition_upload_intent(
+                    db, intent_id=intent_id, expected_state="pending", next_state="failed",
+                ):
+                    db.commit()
+            except Exception:
+                db.rollback()
+            if "exceeds" in str(exc).lower():
+                raise HTTPException(status_code=413, detail=str(exc)) from exc
+            raise
+        except Exception:
+            db.rollback()
+            # Leave a crash-window intent for reconciliation if the blob may
+            # have been stored; never delete content-addressed bytes here.
+            try:
+                if transition_upload_intent(
+                    db, intent_id=intent_id, expected_state="pending", next_state="failed",
+                ):
+                    db.commit()
+            except Exception:
+                db.rollback()
+            raise
     return {
         "scene_id": scene_id,
         "asset_path": asset_path,
