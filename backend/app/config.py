@@ -18,6 +18,10 @@ PROVISIONING_KEY = os.getenv("INREALM_PROVISIONING_KEY")
 if APP_ENV == "production" and not PROVISIONING_KEY:
     raise RuntimeError("INREALM_PROVISIONING_KEY must be set in production")
 
+REDIS_URL = os.getenv("INREALM_REDIS_URL")
+if APP_ENV == "production" and not REDIS_URL:
+    raise RuntimeError("INREALM_REDIS_URL must be set in production")
+
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_VIEWER_BASE_URL = os.getenv(
     "INREALM_VIEWER_BASE_URL",
