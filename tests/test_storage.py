@@ -41,6 +41,17 @@ class ContentAddressedStorageTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     storage.get_bytes("../not-a-digest")
 
+    def test_local_read_rejects_corrupted_content(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(storage, "STORAGE_BACKEND", "local"), patch.object(
+                storage, "STORAGE_DIR", Path(tmp)
+            ):
+                data = b"original asset"
+                digest = storage.put_bytes(data)
+                storage.storage_path(digest).write_bytes(b"tampered asset")
+                with self.assertRaisesRegex(ValueError, "SHA-256 integrity"):
+                    storage.get_bytes(digest)
+
     def test_s3_round_trip_uses_content_addressed_key(self) -> None:
         fake = FakeS3()
         with patch.object(storage, "STORAGE_BACKEND", "s3"), patch.object(
