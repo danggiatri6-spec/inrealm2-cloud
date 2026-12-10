@@ -15,22 +15,25 @@ from .config import (
     DB_POOL_TIMEOUT,
 )
 
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite:") else {}
-engine_options = {
-    "connect_args": connect_args,
-    "pool_pre_ping": True,
-    "echo": False,
-}
-# SQLite keeps its dialect-specific pool defaults. PostgreSQL uses explicit,
-# per-process limits so operators can budget aggregate connections across workers.
-if DATABASE_URL.startswith("postgresql"):
-    engine_options.update(
-        pool_size=DB_POOL_SIZE,
-        max_overflow=DB_MAX_OVERFLOW,
-        pool_timeout=DB_POOL_TIMEOUT,
-        pool_recycle=DB_POOL_RECYCLE,
-    )
-engine = create_engine(DATABASE_URL, **engine_options)
+
+def build_engine_options(database_url: str) -> dict:
+    """Build dialect-aware engine options, keeping SQLite pool defaults intact."""
+    options = {
+        "connect_args": {"check_same_thread": False} if database_url.startswith("sqlite:") else {},
+        "pool_pre_ping": True,
+        "echo": False,
+    }
+    if database_url.startswith("postgresql"):
+        options.update(
+            pool_size=DB_POOL_SIZE,
+            max_overflow=DB_MAX_OVERFLOW,
+            pool_timeout=DB_POOL_TIMEOUT,
+            pool_recycle=DB_POOL_RECYCLE,
+        )
+    return options
+
+
+engine = create_engine(DATABASE_URL, **build_engine_options(DATABASE_URL))
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
