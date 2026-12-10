@@ -8,7 +8,7 @@ The backend source has been imported to the `migration/backend-import` branch fr
 
 ## Responsibilities
 
-- FastAPI Cloud API, owner/gateway authentication and persistence.
+- FastAPI Cloud API, per-owner/gateway authentication and persistence.
 - Scene metadata, immutable revisions and asset storage/delivery.
 - Scene Pack validation/import-export library and schema.
 - Second Life region-presence gateway API and LSL integration.
@@ -33,15 +33,27 @@ PYTHONPATH=$PWD python scripts/seed_demo.py
 API docs: `http://127.0.0.1:8000/docs`  
 Health: `http://127.0.0.1:8000/api/health`
 
-The default owner key is a local-development placeholder only. Production mode refuses to start unless `INREALM_OWNER_API_KEY` is set. Do not deploy the development key.
+The shared `dev-owner-key-change-me` key is a development-only compatibility shortcut. It is rejected in production. New local owner credentials can be issued by setting `INREALM_PROVISIONING_KEY` and calling the provisioning endpoint.
 
 ## Cloud / Viewer configuration
 
 - `INREALM_PUBLIC_BASE_URL`: public HTTPS Cloud API origin.
 - `INREALM_VIEWER_BASE_URL`: separately hosted Viewer origin.
 - `INREALM_CORS_ORIGINS`: comma-separated exact Viewer/browser origins.
-- `INREALM_OWNER_API_KEY`: strong owner API credential.
+- `INREALM_PROVISIONING_KEY`: privileged key used only to issue/revoke owner API credentials; required in production.
 - `INREALM_ENV=production`: enables production configuration checks.
 - `INREALM_DATA_DIR`: persistent data directory.
+
+### Provision an owner API key
+
+Send `POST /api/v1/admin/owners` with header `X-InRealm-Provisioning-Key` and JSON body:
+
+```json
+{"owner_id":"owner-123","label":"Primary account"}
+```
+
+The response contains a random `api_key` shown once. Store it securely. The database stores only its SHA-256 hash. Revoke it with `POST /api/v1/admin/owners/{credential_id}/revoke` using the provisioning header.
+
+Never expose the provisioning key to the Viewer or browser. Never commit it to source control.
 
 See [Cloud Migration and Deployment Boundary](docs/operations/migration-and-deployment.md) for migration scope, deployment boundary, known limitations and deletion acceptance gates.
