@@ -59,6 +59,28 @@ class PreviewTicketTests(unittest.TestCase):
         self.session.refresh(row)
         self.assertFalse(row.redeemed)
 
+
+    def test_ticket_expiring_between_lookup_and_atomic_claim_is_rejected(self) -> None:
+        real_session = self.session
+
+        class ExpireBeforeClaim:
+            def __getattr__(self, name):
+                return getattr(real_session, name)
+
+            def execute(self, statement, *args, **kwargs):
+                # Simulate expiry after the initial read but immediately before
+                # the conditional UPDATE reaches the database.
+                row = real_session.query(PreviewTicket).filter_by(id="pt-preview").one()
+                row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+                real_session.commit()
+                return real_session.execute(statement, *args, **kwargs)
+
+        with self.assertRaises(HTTPException) as ctx:
+            preview_bootstrap(self.raw_ticket, db=ExpireBeforeClaim())
+        self.assertEqual(ctx.exception.status_code, 404)
+        row = real_session.query(PreviewTicket).filter_by(id="pt-preview").one()
+        self.assertFalse(row.redeemed)
+
     def test_ticket_can_be_redeemed_only_once(self) -> None:
         result = preview_bootstrap(self.raw_ticket, db=self.session)
         self.assertEqual(result.scene_id, "scene-preview")
