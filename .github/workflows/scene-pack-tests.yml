@@ -67,6 +67,13 @@ jobs:
           INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
           TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
         run: python -m unittest discover -s tests -p 'test_asset_quota_postgres.py' -v
+      - name: Run PostgreSQL digest-lock concurrency test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
+        run: python -m unittest discover -s tests -p 'test_digest_lock_postgres.py' -v
       - name: Run PostgreSQL gateway-revocation concurrency test
         env:
           PYTHONPATH: ${{ github.workspace }}
