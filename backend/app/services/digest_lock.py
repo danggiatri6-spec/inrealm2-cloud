@@ -5,7 +5,7 @@ Session connection: ORM commits may return their connection to the pool.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from typing import Iterator
 
 from sqlalchemy import text
@@ -57,3 +57,17 @@ def digest_lock(
                 )
         finally:
             connection.close()
+
+
+@contextmanager
+def digest_locks(
+    digests: list[str] | tuple[str, ...] | set[str],
+    *,
+    db_engine: Engine = default_engine,
+) -> Iterator[None]:
+    """Acquire multiple digest locks in deterministic order to avoid deadlocks."""
+    ordered = sorted(set(digests))
+    with ExitStack() as stack:
+        for digest in ordered:
+            stack.enter_context(digest_lock(digest, db_engine=db_engine))
+        yield
