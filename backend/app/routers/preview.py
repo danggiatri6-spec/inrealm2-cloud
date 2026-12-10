@@ -9,7 +9,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from .. import storage
-from ..config import ASSET_GRANT_TTL
+from ..config import ASSET_GRANT_TTL, PUBLIC_BASE_URL
 from ..database import get_db
 from ..models import AssetGrant, PreviewTicket, RevisionAsset, Scene, SceneRevision
 from ..schemas import PreviewBootstrap
@@ -70,7 +70,7 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
             {
                 "path": link.asset_path,
                 "sha256": link.sha256,
-                "url": f"/api/v1/delivery/assets/{raw_grant}",
+                "url": f"{PUBLIC_BASE_URL}/api/v1/delivery/assets/{raw_grant}",
                 "media_type": link.media_type,
             }
         )
