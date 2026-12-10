@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = Path(os.getenv("INREALM_DATA_DIR", ROOT / "data"))
@@ -31,8 +32,10 @@ if APP_ENV == "production" and not os.getenv("INREALM_DATABASE_URL"):
     raise RuntimeError("INREALM_DATABASE_URL must be set in production")
 if APP_ENV == "production" and not DATABASE_URL.startswith("postgresql+psycopg://"):
     raise RuntimeError("Production database must use the PostgreSQL psycopg driver")
-if APP_ENV == "production" and "sslmode=" not in DATABASE_URL:
-    raise RuntimeError("Production PostgreSQL URL must explicitly configure sslmode=require or stronger")
+if APP_ENV == "production":
+    ssl_modes = parse_qs(urlsplit(DATABASE_URL).query).get("sslmode", [])
+    if not ssl_modes or ssl_modes[-1].lower() not in {"require", "verify-ca", "verify-full"}:
+        raise RuntimeError("Production PostgreSQL URL must use sslmode=require, verify-ca, or verify-full")
 
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_VIEWER_BASE_URL = os.getenv(
