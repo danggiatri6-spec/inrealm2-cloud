@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
+from ..config import MAX_ASSET_BYTES
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
 from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
@@ -15,6 +16,19 @@ from ..security import new_opaque_id, require_owner
 from .. import storage
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
+
+
+def _validate_asset_path(asset_path: str) -> None:
+    parts = asset_path.split("/")
+    if (
+        not asset_path
+        or len(asset_path) > 512
+        or asset_path.startswith("/")
+        or "\\" in asset_path
+        or "\x00" in asset_path
+        or any(part in ("", ".", "..") for part in parts)
+    ):
+        raise HTTPException(status_code=400, detail="Invalid asset path")
 
 
 def _scene_out(s: Scene) -> SceneOut:
@@ -174,10 +188,9 @@ async def upload_asset(
     scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Scene not found")
-    # Basic path hygiene (full validation happens at revision time via scene_pack)
-    if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
-        raise HTTPException(status_code=400, detail="Invalid asset path")
-    data = await file.read()
+    _validate_asset_path(asset_path)
+    # Read at most one byte over the configured limit; never buffer an unbounded upload.
+    data = await file.read(MAX_ASSET_BYTES + 1)
     try:
         digest = storage.put_bytes(data)
     except ValueError as exc:
