@@ -21,7 +21,7 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_ENV` | Set to `production` for deployed environments; defaults to `development`. |
 | `INREALM_DATA_DIR` | Writable persistent data directory for local development storage. |\n| `INREALM_STORAGE_BACKEND` | Set to `s3` in production; local filesystem is development/test only. |\n| `INREALM_S3_BUCKET` | Private object-storage bucket name; required in production. |\n| `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |\n| `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |\n| `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
 
-Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL, Redis with network access restricted to Cloud services, a private S3-compatible object bucket, backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
+Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL with sslmode=require or stronger, Redis over rediss://, a private S3-compatible object bucket (HTTPS endpoint when custom), backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
 
 ## Owner credential model
 
