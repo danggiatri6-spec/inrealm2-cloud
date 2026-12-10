@@ -185,7 +185,7 @@ class CloudApiEndToEndTests(unittest.TestCase):
             self.assertEqual(delivery.headers["x-asset-sha256"], digest)
             self.assertEqual(delivery.headers["content-type"], "model/gltf-binary")
             self.assertEqual(delivery.headers["x-content-type-options"], "nosniff")
-            self.assertEqual(delivery.headers["cache-control"], "private, max-age=60")
+            self.assertEqual(delivery.headers["cache-control"], "private, no-store")
 
             replay = self.client.get(f"/api/v1/preview/{ticket}")
             self.assertEqual(replay.status_code, 404)
