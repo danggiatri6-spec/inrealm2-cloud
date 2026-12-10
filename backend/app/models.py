@@ -21,6 +21,20 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class OwnerCredential(Base):
+    """A separately revocable API credential belonging to one InRealm owner."""
+
+    __tablename__ = "owner_credentials"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    label: Mapped[str] = mapped_column(String(160), default="")
+    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Scene(Base):
     __tablename__ = "scenes"
 
