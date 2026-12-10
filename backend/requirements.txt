@@ -7,3 +7,5 @@ aiofiles==24.1.0
 httpx==0.28.1
 python-dotenv==1.0.1
 redis==5.2.1
+alembic==1.14.0
+psycopg[binary]==3.2.3
