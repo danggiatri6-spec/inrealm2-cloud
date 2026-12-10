@@ -23,12 +23,16 @@ if APP_ENV == "production" and len(PROVISIONING_KEY) < 32:
 REDIS_URL = os.getenv("INREALM_REDIS_URL")
 if APP_ENV == "production" and not REDIS_URL:
     raise RuntimeError("INREALM_REDIS_URL must be set in production")
+if APP_ENV == "production" and not REDIS_URL.startswith("rediss://"):
+    raise RuntimeError("Production Redis connections must use rediss:// TLS")
 
 DATABASE_URL = os.getenv("INREALM_DATABASE_URL") or f"sqlite:///{DB_PATH}"
 if APP_ENV == "production" and not os.getenv("INREALM_DATABASE_URL"):
     raise RuntimeError("INREALM_DATABASE_URL must be set in production")
 if APP_ENV == "production" and not DATABASE_URL.startswith("postgresql+psycopg://"):
     raise RuntimeError("Production database must use the PostgreSQL psycopg driver")
+if APP_ENV == "production" and "sslmode=" not in DATABASE_URL:
+    raise RuntimeError("Production PostgreSQL URL must explicitly configure sslmode=require or stronger")
 
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_VIEWER_BASE_URL = os.getenv(
@@ -75,6 +79,8 @@ if APP_ENV == "production":
         raise RuntimeError("Production storage must use the private S3-compatible object store")
     if not S3_BUCKET:
         raise RuntimeError("INREALM_S3_BUCKET must be set when S3 storage is enabled")
+    if S3_ENDPOINT_URL and not S3_ENDPOINT_URL.startswith("https://"):
+        raise RuntimeError("Production S3-compatible endpoints must use HTTPS")
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
