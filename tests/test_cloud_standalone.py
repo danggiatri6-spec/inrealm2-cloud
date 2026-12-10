@@ -19,6 +19,20 @@ class StandaloneCloudStartupTests(unittest.TestCase):
             self.assertEqual(live.status_code, 200)
             self.assertEqual(live.json()["service"], "inrealm2-cloud")
 
+            preflight = client.options(
+                "/api/v1/preview/test-ticket",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Access-Control-Request-Method": "GET",
+                    "Access-Control-Request-Headers": "content-type",
+                },
+            )
+            self.assertEqual(preflight.status_code, 200)
+            self.assertEqual(
+                preflight.headers.get("access-control-allow-origin"),
+                "http://localhost:3000",
+            )
+
             schema = client.get("/openapi.json")
             self.assertEqual(schema.status_code, 200)
             paths = schema.json()["paths"]
