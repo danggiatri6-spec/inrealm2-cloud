@@ -11,10 +11,9 @@ DB_PATH = DATA_DIR / "inrealm2.db"
 
 APP_ENV = os.getenv("INREALM_ENV", "development").strip().lower()
 OWNER_API_KEY = os.getenv("INREALM_OWNER_API_KEY")
-if not OWNER_API_KEY:
-    if APP_ENV == "production":
-        raise RuntimeError("INREALM_OWNER_API_KEY must be set in production")
-    OWNER_API_KEY = "dev-owner-key-change-me"
+PROVISIONING_KEY = os.getenv("INREALM_PROVISIONING_KEY")
+if APP_ENV == "production" and not PROVISIONING_KEY:
+    raise RuntimeError("INREALM_PROVISIONING_KEY must be set in production")
 
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_VIEWER_BASE_URL = os.getenv(
