@@ -42,6 +42,7 @@ The shared `dev-owner-key-change-me` key is a development-only compatibility sho
 - `INREALM_CORS_ORIGINS`: comma-separated exact Viewer/browser origins.
 - `INREALM_PROVISIONING_KEY`: privileged key used only to issue/revoke owner API credentials; required in production.
 - `INREALM_REDIS_URL`: Redis connection URL for distributed rate limiting; required in production.
+- `INREALM_DATABASE_URL`: PostgreSQL URL using `postgresql+psycopg://`; required in production.
 - `INREALM_ENV=production`: enables production configuration checks.
 - `INREALM_DATA_DIR`: persistent data directory.
 
