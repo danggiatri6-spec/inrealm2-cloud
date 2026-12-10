@@ -106,6 +106,17 @@ class CloudApiEndToEndTests(unittest.TestCase):
             digest = sha256(asset_bytes).hexdigest()
             self.assertEqual(upload.json()["sha256"], digest)
 
+            with patch("backend.app.routers.scenes.MAX_ASSET_BYTES", 4), patch(
+                "backend.app.storage.put_bytes"
+            ) as put_oversized:
+                oversized = self.client.put(
+                    f"/api/v1/scenes/{scene_id}/assets/assets/models/too-large.glb",
+                    headers=owner_headers,
+                    files={"file": ("too-large.glb", b"12345", "model/gltf-binary")},
+                )
+                self.assertEqual(oversized.status_code, 413, oversized.text)
+                put_oversized.assert_not_called()
+
             manifest = {
                 "format": "inrealm-scene-pack",
                 "formatVersion": 1,
