@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    BigInteger,
     String,
     Text,
     UniqueConstraint,
@@ -157,3 +158,23 @@ class AssetGrant(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class OwnerStorageUsage(Base):
+    """Per-owner logical storage quota and usage counter."""
+
+    __tablename__ = "owner_storage_usage"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    used_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    quota_bytes: Mapped[int] = mapped_column(BigInteger)
+
+
+class OwnerAssetBlob(Base):
+    """Unique content digests charged once to each owner."""
+
+    __tablename__ = "owner_asset_blobs"
+
+    owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)

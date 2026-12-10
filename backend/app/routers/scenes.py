@@ -16,6 +16,7 @@ from ..models import Asset, RevisionAsset, Scene, SceneRevision
 from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
 from ..security import new_opaque_id, require_owner
 from .. import storage
+from ..services.asset_quota import register_asset
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
 
@@ -209,22 +210,20 @@ async def upload_asset(
         digest = storage.put_bytes(data)
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
-    existing = (
-        db.query(Asset)
-        .filter(Asset.scene_id == scene_id, Asset.asset_path == asset_path, Asset.sha256 == digest)
-        .one_or_none()
-    )
-    if not existing:
-        db.add(
-            Asset(
-                scene_id=scene_id,
-                asset_path=asset_path,
-                sha256=digest,
-                size_bytes=len(data),
-                media_type=media,
-            )
+    try:
+        register_asset(
+            db,
+            owner_id=owner_id,
+            scene_id=scene_id,
+            asset_path=asset_path,
+            sha256=digest,
+            size_bytes=len(data),
+            media_type=media,
         )
         db.commit()
+    except Exception:
+        db.rollback()
+        raise
     return {
         "scene_id": scene_id,
         "asset_path": asset_path,

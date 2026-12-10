@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import unittest
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from backend.app.database import Base
+from backend.app.models import Asset, OwnerAssetBlob, OwnerStorageUsage, Scene
+from backend.app.routers import scenes as scene_router
+from backend.app.services import asset_quota
+
+
+class OwnerAssetQuotaTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(self.engine)
+        self.db = Session(self.engine)
+        self.db.add_all([
+            Scene(id="scene-a", owner_id="owner-a", title="A"),
+            Scene(id="scene-b", owner_id="owner-a", title="B"),
+            Scene(id="scene-c", owner_id="owner-b", title="C"),
+        ])
+        self.db.commit()
+
+    def tearDown(self) -> None:
+        self.db.close()
+        self.engine.dispose()
+
+    def register(self, owner, scene, path, digest, size):
+        return asset_quota.register_asset(
+            self.db,
+            owner_id=owner,
+            scene_id=scene,
+            asset_path=path,
+            sha256=digest,
+            size_bytes=size,
+            media_type="model/gltf-binary",
+        )
+
+    def test_same_digest_is_charged_once_per_owner_across_scenes(self) -> None:
+        digest = "a" * 64
+        self.register("owner-a", "scene-a", "a.glb", digest, 100)
+        self.db.commit()
+        self.register("owner-a", "scene-b", "copy/a.glb", digest, 100)
+        self.db.commit()
+
+        usage = self.db.get(OwnerStorageUsage, "owner-a")
+        self.assertEqual(usage.used_bytes, 100)
+        self.assertEqual(self.db.query(OwnerAssetBlob).filter_by(owner_id="owner-a").count(), 1)
+        self.assertEqual(self.db.query(Asset).filter(Asset.sha256 == digest).count(), 2)
+
+    def test_identical_digest_is_charged_separately_to_different_owners(self) -> None:
+        digest = "b" * 64
+        self.register("owner-a", "scene-a", "a.glb", digest, 100)
+        self.db.commit()
+        self.register("owner-b", "scene-c", "a.glb", digest, 100)
+        self.db.commit()
+
+        self.assertEqual(self.db.get(OwnerStorageUsage, "owner-a").used_bytes, 100)
+        self.assertEqual(self.db.get(OwnerStorageUsage, "owner-b").used_bytes, 100)
+
+    def test_quota_rejection_does_not_insert_asset_or_charge_usage(self) -> None:
+        digest = "c" * 64
+        usage = OwnerStorageUsage(owner_id="owner-a", used_bytes=90, quota_bytes=100)
+        self.db.add(usage)
+        self.db.commit()
+
+        with self.assertRaises(HTTPException) as ctx:
+            self.register("owner-a", "scene-a", "large.glb", digest, 20)
+        self.assertEqual(ctx.exception.status_code, 413)
+        self.db.rollback()
+        self.assertIsNone(self.db.get(OwnerAssetBlob, ("owner-a", digest)))
+        self.assertEqual(self.db.query(Asset).filter_by(sha256=digest).count(), 0)
+        self.assertEqual(self.db.get(OwnerStorageUsage, "owner-a").used_bytes, 90)
+
+    def test_existing_same_path_and_digest_is_idempotent(self) -> None:
+        digest = "d" * 64
+        self.assertTrue(self.register("owner-a", "scene-a", "same.glb", digest, 50))
+        self.db.commit()
+        self.assertFalse(self.register("owner-a", "scene-a", "same.glb", digest, 50))
+        self.db.commit()
+        self.assertEqual(self.db.get(OwnerStorageUsage, "owner-a").used_bytes, 50)
+        self.assertEqual(self.db.query(Asset).filter_by(sha256=digest).count(), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
