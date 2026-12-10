@@ -83,6 +83,7 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
         .where(
             PreviewTicket.id == pt.id,
             PreviewTicket.redeemed.is_(False),
+            PreviewTicket.expires_at > datetime.now(timezone.utc),
         )
         .values(redeemed=True)
     )
