@@ -1,0 +1,103 @@
+"""Pydantic request/response models."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    requestId: str | None = None
+
+
+class ErrorEnvelope(BaseModel):
+    error: ErrorBody
+
+
+class SceneCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=4000)
+    visibility: str = Field(default="private", pattern="^(private|unlisted|public)$")
+
+
+class SceneUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, max_length=4000)
+    visibility: str | None = Field(default=None, pattern="^(private|unlisted|public)$")
+    status: str | None = Field(default=None, pattern="^(draft|published)$")
+
+
+class SceneOut(BaseModel):
+    id: str
+    owner_id: str
+    title: str
+    description: str
+    visibility: str
+    status: str
+    current_revision: int
+    source_scene_id: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class RevisionCreate(BaseModel):
+    manifest: dict[str, Any]
+
+
+class RevisionOut(BaseModel):
+    scene_id: str
+    revision_number: int
+    manifest: dict[str, Any]
+    created_at: datetime
+
+
+class GatewayCreate(BaseModel):
+    label: str = Field(default="", max_length=160)
+
+
+class GatewayOut(BaseModel):
+    id: str
+    label: str
+    token: str | None = None  # only on create
+    revoked: bool
+    created_at: datetime
+
+
+class BindingCreate(BaseModel):
+    gateway_id: str
+    scene_id: str
+    region_name: str = ""
+    region_corner: str = ""
+    enabled: bool = True
+
+
+class BindingOut(BaseModel):
+    id: int
+    gateway_id: str
+    scene_id: str
+    region_name: str
+    region_corner: str
+    enabled: bool
+
+
+class RegionPresenceRequest(BaseModel):
+    region_name: str
+    region_corner: str
+    gateway_owner_id: str
+    avatar_id: str
+
+
+class RegionPresenceResponse(BaseModel):
+    avatar_id: str
+    url: str
+
+
+class PreviewBootstrap(BaseModel):
+    scene_id: str
+    revision_number: int
+    title: str
+    manifest: dict[str, Any]
+    assets: list[dict[str, str]]  # path + grant relative URL

@@ -1,0 +1,20 @@
+name: Scene Pack tests
+
+on:
+  pull_request:
+    paths:
+      - "packages/scene_pack/**"
+      - "tests/scene_pack/**"
+      - "schemas/scene-pack-v1.schema.json"
+      - ".github/workflows/scene-pack-tests.yml"
+
+jobs:
+  scene-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Scene Pack unit tests
+        run: python -m unittest discover -s tests/scene_pack -v

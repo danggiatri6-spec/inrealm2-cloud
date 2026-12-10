@@ -1,0 +1,319 @@
+"""Scene authoring, revisions, and asset upload."""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy.orm import Session
+
+from ..database import get_db
+from ..models import Asset, RevisionAsset, Scene, SceneRevision
+from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
+from ..security import new_opaque_id, require_owner
+from .. import storage
+
+router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
+
+
+def _scene_out(s: Scene) -> SceneOut:
+    return SceneOut(
+        id=s.id,
+        owner_id=s.owner_id,
+        title=s.title,
+        description=s.description,
+        visibility=s.visibility,
+        status=s.status,
+        current_revision=s.current_revision,
+        source_scene_id=s.source_scene_id,
+        created_at=s.created_at,
+        updated_at=s.updated_at,
+    )
+
+
+@router.post("", response_model=SceneOut, status_code=201)
+def create_scene(
+    body: SceneCreate,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> SceneOut:
+    scene_id = new_opaque_id("scene_")
+    scene = Scene(
+        id=scene_id,
+        owner_id=owner_id,
+        title=body.title.strip(),
+        description=body.description or "",
+        visibility=body.visibility,
+    )
+    db.add(scene)
+    db.commit()
+    db.refresh(scene)
+    return _scene_out(scene)
+
+
+@router.get("", response_model=list[SceneOut])
+def list_scenes(
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> list[SceneOut]:
+    rows = db.query(Scene).filter(Scene.owner_id == owner_id).order_by(Scene.updated_at.desc()).all()
+    return [_scene_out(s) for s in rows]
+
+
+@router.get("/{scene_id}", response_model=SceneOut)
+def get_scene(
+    scene_id: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> SceneOut:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    return _scene_out(scene)
+
+
+@router.patch("/{scene_id}", response_model=SceneOut)
+def update_scene(
+    scene_id: str,
+    body: SceneUpdate,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> SceneOut:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    if body.title is not None:
+        scene.title = body.title.strip()
+    if body.description is not None:
+        scene.description = body.description
+    if body.visibility is not None:
+        scene.visibility = body.visibility
+    if body.status is not None:
+        scene.status = body.status
+    scene.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(scene)
+    return _scene_out(scene)
+
+
+@router.post("/{scene_id}/duplicate", response_model=SceneOut, status_code=201)
+def duplicate_scene(
+    scene_id: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> SceneOut:
+    source = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not source:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    new_id = new_opaque_id("scene_")
+    copy = Scene(
+        id=new_id,
+        owner_id=owner_id,
+        title=f"{source.title} (copy)",
+        description=source.description,
+        visibility=source.visibility,
+        status="draft",
+        source_scene_id=source.id,
+    )
+    db.add(copy)
+    # Copy latest assets under new scene_id (same digests)
+    for asset in source.assets:
+        db.add(
+            Asset(
+                scene_id=new_id,
+                asset_path=asset.asset_path,
+                sha256=asset.sha256,
+                size_bytes=asset.size_bytes,
+                media_type=asset.media_type,
+            )
+        )
+    if source.current_revision > 0:
+        rev = (
+            db.query(SceneRevision)
+            .filter(SceneRevision.scene_id == source.id, SceneRevision.revision_number == source.current_revision)
+            .one_or_none()
+        )
+        if rev:
+            manifest = json.loads(rev.manifest_json)
+            if "scene" in manifest and isinstance(manifest["scene"], dict):
+                manifest["scene"]["id"] = new_id
+                manifest["scene"]["sourceSceneId"] = source.id
+                manifest["scene"]["title"] = copy.title
+            new_rev = SceneRevision(
+                scene_id=new_id,
+                revision_number=1,
+                manifest_json=json.dumps(manifest, ensure_ascii=False),
+            )
+            db.add(new_rev)
+            db.flush()
+            for link in rev.asset_links:
+                db.add(
+                    RevisionAsset(
+                        revision_id=new_rev.id,
+                        asset_path=link.asset_path,
+                        sha256=link.sha256,
+                        size_bytes=link.size_bytes,
+                        media_type=link.media_type,
+                    )
+                )
+            copy.current_revision = 1
+    db.commit()
+    db.refresh(copy)
+    return _scene_out(copy)
+
+
+@router.put("/{scene_id}/assets/{asset_path:path}")
+async def upload_asset(
+    scene_id: str,
+    asset_path: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+    file: UploadFile = File(...),
+) -> dict:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    # Basic path hygiene (full validation happens at revision time via scene_pack)
+    if ".." in asset_path or asset_path.startswith("/") or "\\" in asset_path:
+        raise HTTPException(status_code=400, detail="Invalid asset path")
+    data = await file.read()
+    try:
+        digest = storage.put_bytes(data)
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    media = file.content_type or "application/octet-stream"
+    existing = (
+        db.query(Asset)
+        .filter(Asset.scene_id == scene_id, Asset.asset_path == asset_path, Asset.sha256 == digest)
+        .one_or_none()
+    )
+    if not existing:
+        db.add(
+            Asset(
+                scene_id=scene_id,
+                asset_path=asset_path,
+                sha256=digest,
+                size_bytes=len(data),
+                media_type=media,
+            )
+        )
+        db.commit()
+    return {
+        "scene_id": scene_id,
+        "asset_path": asset_path,
+        "sha256": digest,
+        "size_bytes": len(data),
+        "media_type": media,
+    }
+
+
+@router.post("/{scene_id}/revisions", response_model=RevisionOut, status_code=201)
+def create_revision(
+    scene_id: str,
+    body: RevisionCreate,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> RevisionOut:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+
+    # Validate manifest with the shared Scene Pack library when available
+    try:
+        from packages.scene_pack.inrealm_scene_pack import validate_manifest
+
+        refs = validate_manifest(body.manifest)
+    except ImportError:
+        # Fallback if package not on path yet
+        content = body.manifest.get("content") or {}
+        refs = set()
+        if "environment" in content and isinstance(content["environment"], dict):
+            img = content["environment"].get("image")
+            if img:
+                refs.add(img)
+        for m in content.get("models") or []:
+            if isinstance(m, dict) and m.get("asset"):
+                refs.add(m["asset"])
+        if content.get("thumbnail"):
+            refs.add(content["thumbnail"])
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid manifest: {exc}") from exc
+
+    # Ensure every referenced asset exists for this scene
+    asset_map: dict[str, Asset] = {}
+    for path in refs:
+        # Prefer the newest matching path (highest id)
+        row = (
+            db.query(Asset)
+            .filter(Asset.scene_id == scene_id, Asset.asset_path == path)
+            .order_by(Asset.id.desc())
+            .first()
+        )
+        if not row or not storage.exists(row.sha256):
+            raise HTTPException(status_code=422, detail=f"Missing asset for path: {path}")
+        asset_map[path] = row
+
+    next_rev = scene.current_revision + 1
+    # Stamp scene identity into manifest
+    manifest = dict(body.manifest)
+    scene_block = dict(manifest.get("scene") or {})
+    scene_block["id"] = scene_id
+    scene_block.setdefault("title", scene.title)
+    scene_block["updatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if "createdAt" not in scene_block:
+        scene_block["createdAt"] = scene.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    manifest["scene"] = scene_block
+
+    rev = SceneRevision(
+        scene_id=scene_id,
+        revision_number=next_rev,
+        manifest_json=json.dumps(manifest, ensure_ascii=False),
+    )
+    db.add(rev)
+    db.flush()
+    for path, asset in asset_map.items():
+        db.add(
+            RevisionAsset(
+                revision_id=rev.id,
+                asset_path=path,
+                sha256=asset.sha256,
+                size_bytes=asset.size_bytes,
+                media_type=asset.media_type,
+            )
+        )
+    scene.current_revision = next_rev
+    scene.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(rev)
+    return RevisionOut(
+        scene_id=scene_id,
+        revision_number=next_rev,
+        manifest=manifest,
+        created_at=rev.created_at,
+    )
+
+
+@router.get("/{scene_id}/revisions/{revision_number}", response_model=RevisionOut)
+def get_revision(
+    scene_id: str,
+    revision_number: int,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> RevisionOut:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    rev = (
+        db.query(SceneRevision)
+        .filter(SceneRevision.scene_id == scene_id, SceneRevision.revision_number == revision_number)
+        .one_or_none()
+    )
+    if not rev:
+        raise HTTPException(status_code=404, detail="Revision not found")
+    return RevisionOut(
+        scene_id=scene_id,
+        revision_number=rev.revision_number,
+        manifest=json.loads(rev.manifest_json),
+        created_at=rev.created_at,
+    )
