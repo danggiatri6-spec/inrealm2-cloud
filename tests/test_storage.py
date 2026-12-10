@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,10 +9,30 @@ from unittest.mock import patch
 from backend.app import storage
 
 
-class LocalContentAddressedStorageTests(unittest.TestCase):
-    def test_round_trip_and_digest_validation(self) -> None:
+class FakeS3:
+    def __init__(self):
+        self.objects = {}
+
+    def put_object(self, Bucket, Key, Body, Metadata):
+        self.objects[(Bucket, Key)] = Body
+
+    def get_object(self, Bucket, Key):
+        return {"Body": io.BytesIO(self.objects[(Bucket, Key)])}
+
+    def head_object(self, Bucket, Key):
+        if (Bucket, Key) not in self.objects:
+            from botocore.exceptions import ClientError
+
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "HeadObject")
+        return {}
+
+
+class ContentAddressedStorageTests(unittest.TestCase):
+    def test_local_round_trip_and_digest_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            with patch.object(storage, "STORAGE_BACKEND", "local"), patch.object(storage, "STORAGE_DIR", Path(tmp)):
+            with patch.object(storage, "STORAGE_BACKEND", "local"), patch.object(
+                storage, "STORAGE_DIR", Path(tmp)
+            ):
                 data = b"inrealm2 asset test"
                 digest = storage.put_bytes(data)
                 self.assertEqual(storage.get_bytes(digest), data)
@@ -19,6 +40,18 @@ class LocalContentAddressedStorageTests(unittest.TestCase):
                 self.assertIsNone(storage.get_bytes("0" * 64))
                 with self.assertRaises(ValueError):
                     storage.get_bytes("../not-a-digest")
+
+    def test_s3_round_trip_uses_content_addressed_key(self) -> None:
+        fake = FakeS3()
+        with patch.object(storage, "STORAGE_BACKEND", "s3"), patch.object(
+            storage, "S3_BUCKET", "private-test-bucket"
+        ), patch.object(storage, "_get_s3_client", return_value=fake):
+            data = b"private cloud object"
+            digest = storage.put_bytes(data)
+            key = storage.storage_key(digest)
+            self.assertIn(("private-test-bucket", key), fake.objects)
+            self.assertTrue(storage.exists(digest))
+            self.assertEqual(storage.get_bytes(digest), data)
 
 
 if __name__ == "__main__":
