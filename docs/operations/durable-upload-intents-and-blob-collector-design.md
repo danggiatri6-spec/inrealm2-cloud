@@ -39,13 +39,14 @@ Allowed transitions:
 ## Required upload protocol
 
 1. Validate request size, media type, logical asset path, and calculate SHA-256 before any object-store write.
-2. Acquire a **dedicated PostgreSQL session-level advisory lock** derived from the digest. Keep the exact database connection checked out until the operation finishes. Do not acquire the lock through a short-lived ORM transaction that commits and returns the connection to the pool.
-3. With the digest lock held, create and commit a `pending` intent using a durable DB transaction. If this fails, do not write the object.
-4. Write the content-addressed object and verify the storage result (including hash/size where supported). Then update the intent to `stored`.
-5. In one DB transaction, perform the existing owner quota registration and Asset insertion, and transition the intent to `committed`. The quota ledger and Asset row must remain atomic.
-6. Release the advisory lock in a `finally` block, then return the response. If the process crashes, PostgreSQL releases the session lock automatically; the durable intent remains for recovery.
+2. Acquire a **dedicated PostgreSQL connection** from the shared SQLAlchemy Engine, separate from the request's ORM `Session`. Put that connection in `AUTOCOMMIT` isolation before acquiring the session-level advisory lock (for example, `engine.connect().execution_options(isolation_level="AUTOCOMMIT")`). Use a stable 64-bit key derived from the full digest (for example, PostgreSQL `hashtextextended(digest, 0)`).
+3. Keep that exact dedicated connection checked out until the operation finishes. Do not acquire the lock on the request Session's connection: `Session.commit()` may return its connection to the pool while a session-level lock survives, leaking the lock into another request. Always issue `pg_advisory_unlock` on the same dedicated connection in `finally`, before closing/returning it to the pool. PostgreSQL releases the session lock if the connection is lost or the process crashes.
+4. With the digest lock held, create and commit a `pending` intent using a separate durable ORM transaction. If this fails, do not write the object.
+5. Write the content-addressed object and verify the storage result (including hash/size where supported). Then update the intent to `stored`.
+6. In one DB transaction, perform the existing owner quota registration and Asset insertion, and transition the intent to `committed`. The quota ledger and Asset row must remain atomic.
+7. Release the advisory lock in a `finally` block, then return the response. If the process crashes, PostgreSQL releases the session lock automatically; the durable intent remains for recovery.
 
-The lock connection must not be returned to the pool while the advisory lock is held. Set a bounded lock wait/statement timeout and return a retryable service error rather than allowing unbounded request queues.
+Set a bounded statement timeout on the dedicated lock connection and return a retryable service error rather than allowing unbounded request queues. For operations that need multiple digest locks (such as publishing a revision containing several assets), acquire unique digests in sorted order and release them in reverse order to avoid deadlocks. Every reference-creating path must participate: upload (`assets`), revision creation (`revision_assets`), and Scene duplication (both copied Asset rows and revision snapshots). Review any future import/restore path against the same rule.
 
 ## Required collector protocol
 
@@ -78,6 +79,7 @@ The collector must not rely on a prior orphan-audit report as authorization. It 
 ## Rollout and operational controls
 
 - Ship schema and upload protocol before shipping any deletion code.
+- Implement the lock helper using a dedicated Engine connection in AUTOCOMMIT mode; do not hold a session advisory lock on a request ORM Session connection across `commit()`.
 - Initially deploy the collector in report-only mode. Compare decisions against the existing read-only orphan audit.
 - Require an explicit feature flag, dry-run default, bounded batch size, metrics, structured audit logs, and alerting.
 - Keep automated deletion disabled until PostgreSQL race tests and a staging recovery drill pass.
