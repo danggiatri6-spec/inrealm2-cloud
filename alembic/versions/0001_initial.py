@@ -134,8 +134,8 @@ def upgrade() -> None:
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("grant_hash"),
     )
+    op.create_index("ix_asset_grants_grant_hash", "asset_grants", ["grant_hash"], unique=True)
 
     op.create_table(
         "revision_assets",
@@ -155,6 +155,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_index("ix_revision_assets_revision_id", table_name="revision_assets")
     op.drop_table("revision_assets")
+    op.drop_index("ix_asset_grants_grant_hash", table_name="asset_grants")
     op.drop_table("asset_grants")
     op.drop_index("ix_preview_tickets_avatar_id", table_name="preview_tickets")
     op.drop_index("ix_preview_tickets_ticket_hash", table_name="preview_tickets")
