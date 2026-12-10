@@ -123,11 +123,12 @@ class CloudApiEndToEndTests(unittest.TestCase):
                 "scene": {"id": scene_id, "title": "E2E Scene"},
                 "content": {"models": [{"id": "cube", "asset": "assets/models/cube.glb"}]},
             }
-            revision = self.client.post(
-                f"/api/v1/scenes/{scene_id}/revisions",
-                headers=owner_headers,
-                json={"manifest": manifest},
-            )
+            with patch("backend.app.storage.exists", return_value=True):
+                revision = self.client.post(
+                    f"/api/v1/scenes/{scene_id}/revisions",
+                    headers=owner_headers,
+                    json={"manifest": manifest},
+                )
         self.assertEqual(revision.status_code, 201, revision.text)
 
         published = self.client.patch(
