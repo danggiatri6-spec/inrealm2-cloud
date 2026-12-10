@@ -115,11 +115,8 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
         exp = exp.replace(tzinfo=timezone.utc)
     if exp < now:
         raise HTTPException(status_code=404, detail="Grant expired")
-    data = storage.get_bytes(row.sha256)
-    if data is None:
-        raise HTTPException(status_code=404, detail="Asset missing")
-
-    media = "application/octet-stream"
+    # A grant is valid only while its exact immutable revision/path/digest
+    # reference still exists. Do not serve an orphaned or scope-mismatched grant.
     link = (
         db.query(RevisionAsset)
         .join(SceneRevision)
@@ -131,8 +128,14 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
         )
         .first()
     )
-    if link and link.media_type:
-        media = link.media_type
+    if not link:
+        raise HTTPException(status_code=404, detail="Asset grant scope not found")
+
+    data = storage.get_bytes(row.sha256)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Asset missing")
+
+    media = link.media_type or "application/octet-stream"
 
     return Response(
         content=data,
