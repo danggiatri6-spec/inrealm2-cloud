@@ -46,7 +46,7 @@ def report_intent_backed_orphans(
 
     for (digest,) in candidate_rows:
         try:
-            with digest_lock(digest):
+            with digest_lock(digest, db_engine=db.get_bind()):
                 # The initial candidate query may be stale. Refresh every
                 # decision after taking the shared writer/collector lock.
                 db.expire_all()
