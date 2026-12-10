@@ -114,6 +114,39 @@ class AssetGrantDeliveryTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         get_bytes.assert_not_called()
 
+    def test_revoking_one_gateway_does_not_invalidate_another_gateways_grant(self) -> None:
+        raw_other_grant = "gr_test_other_gateway_token"
+        self.session.add(
+            GatewayCredential(
+                id="gateway-other",
+                owner_id="owner-a",
+                token_hash="h" * 64,
+            )
+        )
+        self.session.add(
+            AssetGrant(
+                id="ag-other",
+                grant_hash=hash_token(raw_other_grant),
+                scene_id="scene-grant-a",
+                revision_number=1,
+                asset_path="models/a.glb",
+                sha256="a" * 64,
+                gateway_id="gateway-other",
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            )
+        )
+        gateway = self.session.query(GatewayCredential).filter_by(id="gateway-grant").one()
+        gateway.revoked = True
+        self.session.commit()
+
+        with patch(
+            "backend.app.routers.preview.storage.get_bytes",
+            return_value=b"other-gateway-asset",
+        ) as get_bytes:
+            response = deliver_asset(raw_other_grant, db=self.session)
+        self.assertEqual(response.body, b"other-gateway-asset")
+        get_bytes.assert_called_once_with("a" * 64)
+
     def test_valid_grant_delivers_only_its_revision_asset(self) -> None:
         with patch(
             "backend.app.routers.preview.storage.get_bytes",
