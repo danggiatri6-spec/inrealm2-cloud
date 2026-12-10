@@ -1,4 +1,4 @@
-""""InRealm2 Cloud API entrypoint."""
+"""InRealm2 Cloud API entrypoint."""
 from __future__ import annotations
 
 import sys
