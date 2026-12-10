@@ -95,8 +95,9 @@ def put_bytes(data: bytes) -> str:
         return digest
 
     path = storage_path(digest)
-    if not path.exists():
-        _put_local_bytes(path, data)
+    # Re-publish atomically even when the destination exists: an interrupted
+    # historical write or disk corruption must not make a valid re-upload a no-op.
+    _put_local_bytes(path, data)
     return digest
 
 
