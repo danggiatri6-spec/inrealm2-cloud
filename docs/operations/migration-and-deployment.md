@@ -40,7 +40,7 @@ SL region-presence requests use a Redis sorted-set sliding window with an atomic
 
 ## Database and migrations
 
-Production requires PostgreSQL through the psycopg 3 driver. SQLite remains a development/test convenience and is rejected by production configuration. Alembic migrations are applied explicitly during deployment with `alembic upgrade head`; production startup does not silently mutate the schema. The initial revision creates the current SQLAlchemy metadata as the migration baseline. Future schema changes must use new reviewed Alembic revisions.
+Production requires PostgreSQL through the psycopg 3 driver. SQLite remains a development/test convenience and is rejected by production configuration. Alembic migrations are applied explicitly during deployment with `alembic upgrade head`; production startup does not silently mutate the schema. The initial revision is a frozen, explicit schema snapshot; future model changes must use new reviewed Alembic revisions and must never rewrite the baseline. CI verifies upgrade, downgrade-to-base, and re-upgrade on SQLite.
 
 ## Migration inventory
 
@@ -63,8 +63,8 @@ This is a source migration baseline, not a production release. The following req
 2. PostgreSQL support and an initial Alembic baseline are present, but a managed database, backup/restore drills, connection-pool sizing, migration rollback strategy and concurrent-write tests remain open.
 3. Redis-backed rate limiting is implemented, but Redis deployment, TLS/auth configuration, availability and load tests must be completed before production.
 4. A private S3-compatible object-storage backend is implemented and required by production configuration, but bucket policy, IAM role/credential provisioning, lifecycle, replication and backup/restore drills remain deployment tasks.
-5. Preview-ticket single-use redemption now uses an atomic database update, but visitor/gateway/region scope, race behavior and replay rejection still need automated integration tests.
-6. Upload handling, MIME validation, storage quotas, and full threat-model tests need a production audit.
+5. Preview-ticket single-use redemption uses an atomic database update and is covered by PostgreSQL two-session race and replay tests. SL gateway tenant ownership is checked at the handoff boundary; full deployed Viewer/SL end-to-end tests remain open.
+6. Upload handling has bounded reads and MIME validation; asset reads verify the content-addressed SHA-256 and maximum size. Per-owner storage quotas, object-store lifecycle controls, and the full threat-model audit remain open.
 7. CORS and URL origins must be configured for the actual deployed Viewer/API domains.
 8. The Viewer must be changed to call the Cloud API origin explicitly and consume absolute asset-grant URLs.
 
