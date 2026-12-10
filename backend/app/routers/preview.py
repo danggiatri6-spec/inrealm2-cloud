@@ -158,7 +158,7 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
         content=data,
         media_type=media,
         headers={
-            "Cache-Control": "private, max-age=60",
+            "Cache-Control": "private, no-store",
             "X-Asset-Path": row.asset_path,
             "X-Asset-SHA256": row.sha256,
             "X-Content-Type-Options": "nosniff",
