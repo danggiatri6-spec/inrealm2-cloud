@@ -36,7 +36,8 @@ def storage_path(sha256: str) -> Path:
 
 def storage_key(sha256: str) -> str:
     _validate_digest(sha256)
-    return f"{S3_PREFIX}/{sha256[:2]}/{sha256[2:4]}/{sha256}"
+    suffix = f"{sha256[:2]}/{sha256[2:4]}/{sha256}"
+    return f"{S3_PREFIX}/{suffix}" if S3_PREFIX else suffix
 
 
 def _get_s3_client():
