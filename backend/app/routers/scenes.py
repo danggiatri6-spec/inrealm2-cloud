@@ -264,19 +264,13 @@ def create_revision(
         )
 
         refs = validate_manifest(body.manifest)
-    except ImportError:
-        # Fallback if package not on path yet
-        content = body.manifest.get("content") or {}
-        refs = set()
-        if "environment" in content and isinstance(content["environment"], dict):
-            img = content["environment"].get("image")
-            if img:
-                refs.add(img)
-        for m in content.get("models") or []:
-            if isinstance(m, dict) and m.get("asset"):
-                refs.add(m["asset"])
-        if content.get("thumbnail"):
-            refs.add(content["thumbnail"])
+    except ImportError as exc:
+        # Publishing must fail closed: the fallback path list would skip the
+        # shared schema's full validation and could publish malformed manifests.
+        raise HTTPException(
+            status_code=503,
+            detail="Scene Pack validator is unavailable",
+        ) from exc
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Invalid manifest: {exc}") from exc
 
