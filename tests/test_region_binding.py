@@ -4,10 +4,12 @@ import unittest
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+from unittest.mock import patch
 
 from backend.app.database import Base
-from backend.app.models import GatewayCredential, RegionBinding, Scene
-from backend.app.routers.sl import _normalize_region_corner, _select_region_binding
+from backend.app.models import GatewayCredential, PreviewTicket, RegionBinding, Scene, SceneRevision
+from backend.app.routers.sl import _normalize_region_corner, _select_region_binding, region_presence
+from backend.app.schemas import RegionPresenceRequest
 
 
 class RegionBindingResolutionTests(unittest.TestCase):
@@ -60,6 +62,46 @@ class RegionBindingResolutionTests(unittest.TestCase):
             self.session, "gw-test", "Other Region", "<0, 0, 0>"
         )
         self.assertEqual(binding.scene_id, "scene-wildcard")
+
+    def test_gateway_cannot_issue_presence_for_another_owners_scene(self) -> None:
+        foreign_scene = Scene(
+            id="scene-foreign",
+            owner_id="owner-b",
+            title="Foreign",
+            status="published",
+            current_revision=1,
+        )
+        self.session.add(foreign_scene)
+        self.session.flush()
+        revision = SceneRevision(
+            scene_id=foreign_scene.id,
+            revision_number=1,
+            manifest_json='{"scene":{"id":"scene-foreign"}}',
+        )
+        self.session.add(revision)
+        self.session.add(
+            RegionBinding(
+                gateway_id="gw-test",
+                scene_id=foreign_scene.id,
+                region_name="Foreign Region",
+                region_corner="",
+                enabled=True,
+            )
+        )
+        self.session.commit()
+
+        gateway = self.session.query(GatewayCredential).filter_by(id="gw-test").one()
+        body = RegionPresenceRequest(
+            region_name="Foreign Region",
+            region_corner="<0, 0, 0>",
+            gateway_owner_id="owner-a",
+            avatar_id="avatar-test",
+        )
+        with patch("backend.app.routers.sl.check_rate"):
+            with self.assertRaises(Exception) as ctx:
+                region_presence(body, gateway=gateway, db=self.session)
+        self.assertEqual(getattr(ctx.exception, "status_code", None), 404)
+        self.assertEqual(self.session.query(PreviewTicket).count(), 0)
 
     def test_named_binding_does_not_match_a_different_region(self) -> None:
         wildcard = (
