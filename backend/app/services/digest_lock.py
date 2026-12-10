@@ -39,22 +39,39 @@ def digest_lock(
     connection = db_engine.connect().execution_options(
         isolation_level="AUTOCOMMIT"
     )
-    acquired = False
     try:
-        connection.execute(text("SELECT set_config('lock_timeout', :timeout, false)"), {"timeout": LOCK_TIMEOUT})
+        connection.execute(
+            text("SELECT set_config('lock_timeout', :timeout, false)"),
+            {"timeout": LOCK_TIMEOUT},
+        )
         connection.execute(
             text("SELECT pg_advisory_lock(hashtextextended(:digest, 0))"),
             {"digest": sha256},
         )
-        acquired = True
+    except BaseException:
+        # Acquisition may have succeeded server-side even if the response was
+        # lost. Never return an uncertain session to the pool with a live lock.
+        try:
+            connection.invalidate()
+        finally:
+            connection.close()
+        raise
+
+    try:
         yield
     finally:
         try:
-            if acquired:
-                connection.execute(
-                    text("SELECT pg_advisory_unlock(hashtextextended(:digest, 0))"),
-                    {"digest": sha256},
-                )
+            unlocked = connection.execute(
+                text("SELECT pg_advisory_unlock(hashtextextended(:digest, 0))"),
+                {"digest": sha256},
+            ).scalar_one()
+            if not unlocked:
+                raise RuntimeError("PostgreSQL digest advisory lock was not held at unlock")
+        except BaseException:
+            # If unlock cannot be confirmed, discard the physical connection;
+            # PostgreSQL releases its session locks when that connection closes.
+            connection.invalidate()
+            raise
         finally:
             connection.close()
 
