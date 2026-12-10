@@ -1,21 +1,23 @@
-"""InRealm2 Cloud API entrypoint."""
+""""InRealm2 Cloud API entrypoint."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from .config import CORS_ALLOWED_ORIGINS, PUBLIC_VIEWER_BASE_URL
-from .database import init_db
+from .config import CORS_ALLOWED_ORIGINS, PUBLIC_VIEWER_BASE_URL, REDIS_URL
+from .database import engine, init_db
 from .routers import gateways, owners, preview, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
+from .services.rate_limit import _get_redis
 
 app = FastAPI(title="InRealm2 Cloud API", version="1.0.0")
 
@@ -60,9 +62,41 @@ def on_startup() -> None:
     init_db()
 
 
+@app.get("/api/health/live")
 @app.get("/api/health")
-def health() -> dict:
+def health_live() -> dict:
+    """Liveness only: confirms the API process can answer requests."""
     return {"status": "ok", "service": "inrealm2-cloud"}
+
+
+@app.get("/api/health/ready")
+def health_ready() -> dict:
+    """Readiness: verify the database and configured distributed limiter."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Database is unavailable",
+        ) from exc
+
+    checks = {"database": "ok"}
+    if REDIS_URL:
+        try:
+            client = _get_redis()
+            if client is None or not client.ping():
+                raise RuntimeError("Redis ping did not succeed")
+        except Exception as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Rate limiting service is unavailable",
+            ) from exc
+        checks["redis"] = "ok"
+    else:
+        checks["redis"] = "not_configured"
+
+    return {"status": "ready", "service": "inrealm2-cloud", "checks": checks}
 
 
 @app.get("/preview/{ticket}", include_in_schema=False)
@@ -76,5 +110,6 @@ def root():
         "name": "InRealm2 Cloud API",
         "docs": "/docs",
         "health": "/api/health",
+        "readiness": "/api/health/ready",
         "viewer": "separately hosted client",
     }
