@@ -36,7 +36,6 @@ def report_intent_backed_orphans(
     cutoff = current - grace_period
     candidate_rows = (
         db.query(BlobUploadIntent.sha256)
-        .filter(BlobUploadIntent.created_at <= cutoff)
         .distinct()
         .order_by(BlobUploadIntent.sha256)
         .limit(max_candidates)
