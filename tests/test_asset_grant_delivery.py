@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+from fastapi import HTTPException
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
+
+from backend.app.database import Base
+from backend.app.models import AssetGrant, RevisionAsset, Scene, SceneRevision
+from backend.app.routers.preview import deliver_asset
+from backend.app.security import hash_token
+
+
+class AssetGrantDeliveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine("sqlite:///:memory:")
+        Base.metadata.create_all(self.engine)
+        self.session = Session(self.engine)
+        self.raw_grant = "gr_test_asset_delivery_token"
+        scene = Scene(id="scene-grant-a", owner_id="owner-a", title="Scene A")
+        self.session.add(scene)
+        self.session.flush()
+        revision = SceneRevision(
+            scene_id=scene.id,
+            revision_number=1,
+            manifest_json='{"format":"inrealm-scene-pack","formatVersion":1}',
+        )
+        self.session.add(revision)
+        self.session.flush()
+        self.session.add(
+            RevisionAsset(
+                revision_id=revision.id,
+                asset_path="models/a.glb",
+                sha256="a" * 64,
+                size_bytes=4,
+                media_type="model/gltf-binary",
+            )
+        )
+        self.session.add(
+            AssetGrant(
+                id="ag-test",
+                grant_hash=hash_token(self.raw_grant),
+                scene_id=scene.id,
+                revision_number=1,
+                asset_path="models/a.glb",
+                sha256="a" * 64,
+                expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
+            )
+        )
+        self.session.commit()
+
+    def tearDown(self) -> None:
+        self.session.close()
+        self.engine.dispose()
+
+    def test_expired_asset_grant_is_rejected(self) -> None:
+        row = self.session.query(AssetGrant).filter_by(id="ag-test").one()
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        self.session.commit()
+
+        with patch("backend.app.routers.preview.storage.get_bytes") as get_bytes:
+            with self.assertRaises(HTTPException) as ctx:
+                deliver_asset(self.raw_grant, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        get_bytes.assert_not_called()
+
+    def test_grant_cannot_cross_scene_revision_scope(self) -> None:
+        row = self.session.query(AssetGrant).filter_by(id="ag-test").one()
+        row.scene_id = "scene-grant-b"
+        self.session.commit()
+
+        with patch(
+            "backend.app.routers.preview.storage.get_bytes",
+            return_value=b"data",
+        ) as get_bytes:
+            with self.assertRaises(HTTPException) as ctx:
+                deliver_asset(self.raw_grant, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        get_bytes.assert_not_called()
+
+    def test_valid_grant_delivers_only_its_revision_asset(self) -> None:
+        with patch(
+            "backend.app.routers.preview.storage.get_bytes",
+            return_value=b"data",
+        ):
+            response = deliver_asset(self.raw_grant, db=self.session)
+        self.assertEqual(response.body, b"data")
+        self.assertEqual(response.media_type, "model/gltf-binary")
+        self.assertEqual(response.headers["x-asset-sha256"], "a" * 64)
+        self.assertEqual(response.headers["x-content-type-options"], "nosniff")
+
+
+if __name__ == "__main__":
+    unittest.main()
