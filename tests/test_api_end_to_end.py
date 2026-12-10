@@ -13,6 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from backend.app.database import Base, get_db
 from backend.app.main import app
+from backend.app.models import PreviewTicket
 
 
 class CloudApiEndToEndTests(unittest.TestCase):
@@ -149,6 +150,12 @@ class CloudApiEndToEndTests(unittest.TestCase):
             },
         )
         self.assertEqual(presence.status_code, 200, presence.text)
+        with self.Session() as db:
+            stored_ticket = db.query(PreviewTicket).one()
+            self.assertEqual(
+                stored_ticket.avatar_id,
+                sha256(b"avatar-e2e").hexdigest(),
+            )
         preview_url = urlparse(presence.json()["url"])
         ticket = preview_url.path.rstrip("/").split("/")[-1]
         self.assertTrue(ticket)
