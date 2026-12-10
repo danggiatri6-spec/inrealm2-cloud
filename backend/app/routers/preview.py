@@ -113,7 +113,7 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
     exp = row.expires_at
     if exp.tzinfo is None:
         exp = exp.replace(tzinfo=timezone.utc)
-    if exp < now:
+    if exp <= now:
         raise HTTPException(status_code=404, detail="Grant expired")
     # A grant is valid only while its exact immutable revision/path/digest
     # reference still exists. Do not serve an orphaned or scope-mismatched grant.
