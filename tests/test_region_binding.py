@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 
+from fastapi import HTTPException
+
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from unittest.mock import patch
@@ -98,7 +100,7 @@ class RegionBindingResolutionTests(unittest.TestCase):
             avatar_id="avatar-test",
         )
         with patch("backend.app.routers.sl.check_rate"):
-            with self.assertRaises(Exception) as ctx:
+            with self.assertRaises(HTTPException) as ctx:
                 region_presence(body, gateway=gateway, db=self.session)
         self.assertEqual(getattr(ctx.exception, "status_code", None), 404)
         self.assertEqual(self.session.query(PreviewTicket).count(), 0)
