@@ -80,7 +80,7 @@ The collector must not rely on a prior orphan-audit report as authorization. It 
 
 - Ship schema and upload protocol before shipping any deletion code.
 - Implement the lock helper using a dedicated Engine connection in AUTOCOMMIT mode; do not hold a session advisory lock on a request ORM Session connection across `commit()`.
-- Initially deploy the collector in report-only mode. Compare decisions against the existing read-only orphan audit.
+- The current intent-backed report command is read-only and bounded (default 100 digests, maximum 1000). Compare its decisions against the existing whole-storage read-only orphan audit. This report is not authorization to delete objects.
 - Require an explicit feature flag, dry-run default, bounded batch size, metrics, structured audit logs, and alerting.
 - Keep automated deletion disabled until PostgreSQL race tests and a staging recovery drill pass.
 - Never configure object-store lifecycle expiration on the content-addressed prefix.
@@ -88,4 +88,4 @@ The collector must not rely on a prior orphan-audit report as authorization. It 
 
 ## Current implementation status
 
-Implemented on the migration branch: upload-intent schema/state helper; dedicated AUTOCOMMIT Engine connection for session-level PostgreSQL advisory locks with bounded lock wait; lock held across upload commits and object-store I/O; deterministic sorted multi-digest locking; upload, revision publish, and Scene duplication reference creation use the same lock protocol. SQLite deliberately does not provide distributed locking and is not evidence of production lock safety. PostgreSQL lock concurrency tests are included in CI. Not implemented: lock-aware report-only collector, crash-window fault-injection coverage, retention/pruning policy for intents, and production/staging recovery drill. No automatic object deletion is enabled.
+Implemented on the migration branch: upload-intent schema/state helper; dedicated AUTOCOMMIT Engine connection for session-level PostgreSQL advisory locks with bounded lock wait; lock held across upload commits and object-store I/O; deterministic sorted multi-digest locking; upload, revision publish, and Scene duplication reference creation use the same lock protocol. SQLite deliberately does not provide distributed locking and is not evidence of production lock safety. PostgreSQL lock concurrency tests are included in CI. A lock-aware, bounded, read-only intent-backed orphan review is now implemented (`backend/app/services/blob_collector.py`, `scripts/report_intent_backed_orphans.py`). It rechecks both reference tables and active/recent intents while holding the shared digest lock, verifies object bytes/hash through the storage adapter, and reports candidates without deleting anything. Not implemented: destructive collector, crash-window fault-injection coverage, intent retention/pruning policy, and production/staging recovery drill. No automatic object deletion is enabled.
