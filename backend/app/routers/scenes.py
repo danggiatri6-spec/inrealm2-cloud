@@ -17,7 +17,7 @@ from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneU
 from ..security import new_opaque_id, require_owner
 from .. import storage
 from ..services.asset_quota import register_asset
-from ..services.digest_lock import digest_lock
+from ..services.digest_lock import digest_lock, digest_locks
 from ..services.upload_intents import build_upload_intent, transition_upload_intent
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
@@ -134,62 +134,73 @@ def duplicate_scene(
     source = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
     if not source:
         raise HTTPException(status_code=404, detail="Scene not found")
-    new_id = new_opaque_id("scene_")
-    copy = Scene(
-        id=new_id,
-        owner_id=owner_id,
-        title=f"{source.title} (copy)",
-        description=source.description,
-        visibility=source.visibility,
-        status="draft",
-        source_scene_id=source.id,
-    )
-    db.add(copy)
-    # Copy latest assets under new scene_id (same digests)
-    for asset in source.assets:
-        db.add(
-            Asset(
-                scene_id=new_id,
-                asset_path=asset.asset_path,
-                sha256=asset.sha256,
-                size_bytes=asset.size_bytes,
-                media_type=asset.media_type,
-            )
-        )
-    if source.current_revision > 0:
-        rev = (
-            db.query(SceneRevision)
-            .filter(SceneRevision.scene_id == source.id, SceneRevision.revision_number == source.current_revision)
-            .one_or_none()
-        )
-        if rev:
-            manifest = json.loads(rev.manifest_json)
-            if "scene" in manifest and isinstance(manifest["scene"], dict):
-                manifest["scene"]["id"] = new_id
-                manifest["scene"]["sourceSceneId"] = source.id
-                manifest["scene"]["title"] = copy.title
-            new_rev = SceneRevision(
-                scene_id=new_id,
-                revision_number=1,
-                manifest_json=json.dumps(manifest, ensure_ascii=False),
-            )
-            db.add(new_rev)
-            db.flush()
-            for link in rev.asset_links:
-                db.add(
-                    RevisionAsset(
-                        revision_id=new_rev.id,
-                        asset_path=link.asset_path,
-                        sha256=link.sha256,
-                        size_bytes=link.size_bytes,
-                        media_type=link.media_type,
-                    )
+    source_revision = None
+        if source.current_revision > 0:
+            source_revision = (
+                db.query(SceneRevision)
+                .filter(
+                    SceneRevision.scene_id == source.id,
+                    SceneRevision.revision_number == source.current_revision,
                 )
-            copy.current_revision = 1
-    db.commit()
-    db.refresh(copy)
-    return _scene_out(copy)
-
+                .one_or_none()
+            )
+        protected_digests = {asset.sha256 for asset in source.assets}
+        if source_revision is not None:
+            protected_digests.update(link.sha256 for link in source_revision.asset_links)
+    
+        with digest_locks(protected_digests):
+            new_id = new_opaque_id("scene_")
+        copy = Scene(
+            id=new_id,
+            owner_id=owner_id,
+            title=f"{source.title} (copy)",
+            description=source.description,
+            visibility=source.visibility,
+            status="draft",
+            source_scene_id=source.id,
+        )
+        db.add(copy)
+        # Copy latest assets under new scene_id (same digests)
+        for asset in source.assets:
+            db.add(
+                Asset(
+                    scene_id=new_id,
+                    asset_path=asset.asset_path,
+                    sha256=asset.sha256,
+                    size_bytes=asset.size_bytes,
+                    media_type=asset.media_type,
+                )
+            )
+        if source_revision is not None:
+            rev = source_revision
+            if rev:
+                manifest = json.loads(rev.manifest_json)
+                if "scene" in manifest and isinstance(manifest["scene"], dict):
+                    manifest["scene"]["id"] = new_id
+                    manifest["scene"]["sourceSceneId"] = source.id
+                    manifest["scene"]["title"] = copy.title
+                new_rev = SceneRevision(
+                    scene_id=new_id,
+                    revision_number=1,
+                    manifest_json=json.dumps(manifest, ensure_ascii=False),
+                )
+                db.add(new_rev)
+                db.flush()
+                for link in rev.asset_links:
+                    db.add(
+                        RevisionAsset(
+                            revision_id=new_rev.id,
+                            asset_path=link.asset_path,
+                            sha256=link.sha256,
+                            size_bytes=link.size_bytes,
+                            media_type=link.media_type,
+                        )
+                    )
+                copy.current_revision = 1
+        db.commit()
+        db.refresh(copy)
+        return _scene_out(copy)
+    
 
 @router.put("/{scene_id}/assets/{asset_path:path}")
 async def upload_asset(
@@ -338,65 +349,66 @@ def create_revision(
                 ) from exc
         asset_map[path] = row
 
-    # Claim the next revision number with compare-and-swap. Without this
-    # conditional write, two concurrent publishes can both select the same
-    # revision number and race into the unique constraint.
-    previous_rev = scene.current_revision
-    next_rev = previous_rev + 1
-    now = datetime.now(timezone.utc)
-    claimed = db.execute(
-        update(Scene)
-        .where(
-            Scene.id == scene_id,
-            Scene.owner_id == owner_id,
-            Scene.current_revision == previous_rev,
-        )
-        .values(current_revision=next_rev, updated_at=now)
-        .execution_options(synchronize_session=False)
-    )
-    if claimed.rowcount != 1:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Scene revision changed; reload and retry",
-        )
-
-    # Stamp scene identity into manifest
-    manifest = dict(body.manifest)
-    scene_block = dict(manifest.get("scene") or {})
-    scene_block["id"] = scene_id
-    scene_block.setdefault("title", scene.title)
-    scene_block["updatedAt"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    if "createdAt" not in scene_block:
-        scene_block["createdAt"] = scene.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
-    manifest["scene"] = scene_block
-
-    rev = SceneRevision(
-        scene_id=scene_id,
-        revision_number=next_rev,
-        manifest_json=json.dumps(manifest, ensure_ascii=False),
-    )
-    db.add(rev)
-    db.flush()
-    for path, asset in asset_map.items():
-        db.add(
-            RevisionAsset(
-                revision_id=rev.id,
-                asset_path=path,
-                sha256=asset.sha256,
-                size_bytes=asset.size_bytes,
-                media_type=asset.media_type,
+    with digest_locks({asset.sha256 for asset in asset_map.values()}):
+        # Claim the next revision number with compare-and-swap. Without this
+        # conditional write, two concurrent publishes can both select the same
+        # revision number and race into the unique constraint.
+        previous_rev = scene.current_revision
+        next_rev = previous_rev + 1
+        now = datetime.now(timezone.utc)
+        claimed = db.execute(
+            update(Scene)
+            .where(
+                Scene.id == scene_id,
+                Scene.owner_id == owner_id,
+                Scene.current_revision == previous_rev,
             )
+            .values(current_revision=next_rev, updated_at=now)
+            .execution_options(synchronize_session=False)
         )
-    db.commit()
-    db.refresh(rev)
-    return RevisionOut(
-        scene_id=scene_id,
-        revision_number=next_rev,
-        manifest=manifest,
-        created_at=rev.created_at,
-    )
-
+        if claimed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Scene revision changed; reload and retry",
+            )
+    
+        # Stamp scene identity into manifest
+        manifest = dict(body.manifest)
+        scene_block = dict(manifest.get("scene") or {})
+        scene_block["id"] = scene_id
+        scene_block.setdefault("title", scene.title)
+        scene_block["updatedAt"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        if "createdAt" not in scene_block:
+            scene_block["createdAt"] = scene.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
+        manifest["scene"] = scene_block
+    
+        rev = SceneRevision(
+            scene_id=scene_id,
+            revision_number=next_rev,
+            manifest_json=json.dumps(manifest, ensure_ascii=False),
+        )
+        db.add(rev)
+        db.flush()
+        for path, asset in asset_map.items():
+            db.add(
+                RevisionAsset(
+                    revision_id=rev.id,
+                    asset_path=path,
+                    sha256=asset.sha256,
+                    size_bytes=asset.size_bytes,
+                    media_type=asset.media_type,
+                )
+            )
+        db.commit()
+        db.refresh(rev)
+        return RevisionOut(
+            scene_id=scene_id,
+            revision_number=next_rev,
+            manifest=manifest,
+            created_at=rev.created_at,
+        )
+    
 
 @router.get("/{scene_id}/revisions/{revision_number}", response_model=RevisionOut)
 def get_revision(
