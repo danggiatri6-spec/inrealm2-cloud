@@ -86,6 +86,9 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
             PreviewTicket.expires_at > datetime.now(timezone.utc),
         )
         .values(redeemed=True)
+        # The expiry predicate compares aware UTC values in SQL. Disable ORM
+        # in-memory evaluation because SQLite may return naive datetimes.
+        .execution_options(synchronize_session=False)
     )
     if claimed.rowcount != 1:
         db.rollback()
