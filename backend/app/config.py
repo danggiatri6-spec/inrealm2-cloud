@@ -17,6 +17,8 @@ if APP_ENV != "production" and not OWNER_API_KEY:
 PROVISIONING_KEY = os.getenv("INREALM_PROVISIONING_KEY")
 if APP_ENV == "production" and not PROVISIONING_KEY:
     raise RuntimeError("INREALM_PROVISIONING_KEY must be set in production")
+if APP_ENV == "production" and len(PROVISIONING_KEY) < 32:
+    raise RuntimeError("INREALM_PROVISIONING_KEY must contain at least 32 characters")
 
 REDIS_URL = os.getenv("INREALM_REDIS_URL")
 if APP_ENV == "production" and not REDIS_URL:
@@ -50,6 +52,11 @@ CORS_ALLOWED_ORIGINS = [
     ).split(",")
     if origin.strip()
 ]
+if APP_ENV == "production":
+    if not os.getenv("INREALM_CORS_ORIGINS") or not CORS_ALLOWED_ORIGINS:
+        raise RuntimeError("INREALM_CORS_ORIGINS must be explicitly set in production")
+    if any(not origin.startswith("https://") for origin in CORS_ALLOWED_ORIGINS):
+        raise RuntimeError("All production CORS origins must use HTTPS")
 
 PREVIEW_TICKET_TTL = int(os.getenv("INREALM_PREVIEW_TICKET_TTL", "300"))
 ASSET_GRANT_TTL = int(os.getenv("INREALM_ASSET_GRANT_TTL", "300"))
