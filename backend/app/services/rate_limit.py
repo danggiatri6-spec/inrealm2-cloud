@@ -40,49 +40,72 @@ def _get_redis():
 
 
 def check_rate(key: str, limit: int = REGION_PRESENCE_RATE_PER_MINUTE, window_s: int = 60) -> None:
-    if limit < 1 or window_s < 1:
-        raise ValueError("Rate limit and window must be positive")
+    check_rate_scopes([(key, limit)], window_s)
 
+
+_MULTI_REDIS_SCRIPT = """
+local now_ms = tonumber(ARGV[1])
+local window_ms = tonumber(ARGV[2])
+local scope_count = #KEYS
+for i = 1, scope_count do
+    local limit = tonumber(ARGV[2 + i])
+    redis.call('ZREMRANGEBYSCORE', KEYS[i], 0, now_ms - window_ms)
+    if redis.call('ZCARD', KEYS[i]) >= limit then
+        return 0
+    end
+end
+for i = 1, scope_count do
+    redis.call('ZADD', KEYS[i], now_ms, ARGV[2 + scope_count + i])
+    redis.call('PEXPIRE', KEYS[i], window_ms)
+end
+return 1
+"""
+
+
+def check_rate_scopes(scopes: list[tuple[str, int]], window_s: int = 60) -> None:
+    if not scopes or window_s < 1 or any(limit < 1 for _, limit in scopes):
+        raise ValueError("Rate limits, scopes, and window must be positive")
     if REDIS_URL:
         try:
             client = _get_redis()
             now_ms = int(time.time() * 1000)
-            allowed = client.eval(
-                _REDIS_SCRIPT,
-                1,
-                f"inrealm:ratelimit:{key}",
-                now_ms,
-                window_s * 1000,
-                limit,
-                secrets.token_hex(12),
-            )
+            keys = [f"inrealm:ratelimit:{key}" for key, _ in scopes]
+            limits = [limit for _, limit in scopes]
+            members = [secrets.token_hex(12) for _ in scopes]
+            if len(scopes) == 1:
+                allowed = client.eval(
+                    _REDIS_SCRIPT, 1, keys[0], now_ms, window_s * 1000,
+                    limits[0], members[0],
+                )
+            else:
+                allowed = client.eval(
+                    _MULTI_REDIS_SCRIPT, len(keys), *keys,
+                    now_ms, window_s * 1000, *limits, *members,
+                )
             if int(allowed) == 1:
                 return
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Rate limit exceeded",
-            )
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
         except HTTPException:
             raise
         except Exception as exc:
             if APP_ENV == "production":
-                # Fail closed: a Redis outage must not silently disable abuse controls.
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail="Rate limiting service unavailable",
                 ) from exc
-            # Development can continue with the process-local limiter.
-
     if APP_ENV == "production":
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Distributed rate limiting is not configured",
         )
-
     now = time.monotonic()
-    bucket = _buckets[key]
-    while bucket and now - bucket[0] > window_s:
-        bucket.popleft()
-    if len(bucket) >= limit:
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Rate limit exceeded")
-    bucket.append(now)
+    for key, limit in scopes:
+        bucket = _buckets[key]
+        while bucket and now - bucket[0] > window_s:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            raise HTTPException(status_code=429, detail="Rate limit exceeded")
+    for key, _ in scopes:
+        _buckets[key].append(now)
+
+
