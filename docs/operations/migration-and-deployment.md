@@ -14,7 +14,7 @@ The Cloud service is an API service only. It does not package or serve the Web V
 |---|---|
 | `INREALM_PUBLIC_BASE_URL` | Public HTTPS origin of the Cloud API; used for asset-grant URLs returned by preview bootstrap. |
 | `INREALM_VIEWER_BASE_URL` | Public HTTPS origin of the independently hosted Viewer; used for SL visitor handoff and preview redirects. |
-| `INREALM_CORS_ORIGINS` | Comma-separated exact browser origins allowed to call the API. Do not use wildcard origins with credentials. |
+| `INREALM_CORS_ORIGINS` | Comma-separated exact browser origins allowed to call the API. Use exact origins only; the Viewer API does not require cross-origin cookies. |
 | `INREALM_PROVISIONING_KEY` | Privileged server-side key for issuing and revoking owner credentials. Required in production; never expose to browsers. |
 | `INREALM_REDIS_URL` | Redis connection URL for shared sliding-window rate limiting. Required in production. |
 | `INREALM_DATABASE_URL` | PostgreSQL connection URL using `postgresql+psycopg://`. Required in production. |
@@ -25,7 +25,7 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |
 | `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |
 | `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
-| `INREALM_OWNER_STORAGE_QUOTA_BYTES` | Per-owner logical storage quota in bytes; defaults to 10 GiB. Existing usage is backfilled by Alembic. |
+| `INREALM_OWNER_STORAGE_QUOTA_BYTES` | Per-owner logical storage quota in bytes; defaults to 10 GiB. Existing usage is backfilled by Alembic. |\n| `INREALM_PREVIEW_TICKET_TTL` | Preview ticket lifetime in seconds; defaults to 300. Tickets are single-use. |\n| `INREALM_ASSET_GRANT_TTL` | Asset download grant lifetime in seconds; defaults to 300. Grants are short-lived bearer URLs and remain reusable until expiry.
 
 Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL with sslmode=require or stronger, Redis over rediss://, a private S3-compatible object bucket (HTTPS endpoint when custom), backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
 
@@ -103,3 +103,8 @@ SL region-presence requests are checked against two independent sliding-window s
 ## Owner storage quotas
 
 The default owner quota is 10 GiB and can be changed with `INREALM_OWNER_STORAGE_QUOTA_BYTES`. The quota is logical per-owner usage, not physical bucket billing: one SHA-256 digest is counted once for each owner even when linked from multiple scenes or paths; two owners referencing the same content each consume their own logical quota. Alembic migration `0002_owner_asset_quota` backfills existing distinct owner/digest usage before enforcement. Upload registration locks the owner's usage row in PostgreSQL and updates the usage ledger and Asset row in the same transaction. The route checks/registers quota before writing the content-addressed blob, and a quota rejection returns HTTP 413 without invoking object storage. A later process crash or database commit failure can still leave an unreferenced blob; no orphan sweeper is provided yet. There is currently no asset/Scene deletion API or automatic quota reclamation. Replacing an asset path retains the prior digest so immutable revisions remain deliverable; quota is therefore conservative and may not decrease when an asset is replaced. A future reference-aware garbage collector must account for both current Asset rows and immutable RevisionAsset links before releasing a digest or deleting a physical object. Operators should review existing owner usage and set an appropriate quota before deployment; raising the configured quota does not require a schema migration.
+
+
+## Preview and asset-grant security
+
+SL presence issues an opaque preview ticket whose SHA-256 hash is stored in the database. The ticket expires after `INREALM_PREVIEW_TICKET_TTL` (default 300 seconds) and is atomically redeemed once. Redemption returns absolute Cloud asset URLs. Each asset URL is a bearer grant: only its hash is stored, and the grant is scoped to the Scene, immutable revision number, asset path and content digest. It expires after `INREALM_ASSET_GRANT_TTL` (default 300 seconds). Unlike preview tickets, asset grants are intentionally reusable during their short lifetime so the Viewer can retry or fetch the same asset more than once; they are not one-time download links. Treat these URLs as secrets: do not publish them, place them in analytics/referrer logs, or expose them outside the intended preview session. Delivery returns the revision's recorded media type, `X-Content-Type-Options: nosniff`, and private short-cache headers. Production must use HTTPS for both the Viewer and Cloud origins.
