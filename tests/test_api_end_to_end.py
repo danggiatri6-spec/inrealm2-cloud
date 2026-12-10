@@ -16,6 +16,7 @@ from sqlalchemy.pool import StaticPool
 from backend.app.database import Base, get_db
 from backend.app.main import app
 from backend.app.models import BlobUploadIntent, PreviewTicket
+from backend.app.services.digest_lock import DigestLockUnavailable
 
 
 def minimal_glb(document: dict | None = None) -> bytes:
@@ -75,6 +76,21 @@ class CloudApiEndToEndTests(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 201, created.text)
         scene_id = created.json()["id"]
+
+        # Digest lock contention is surfaced as a retryable 503 and must not
+        # create an upload intent or touch object storage.
+        with patch(
+            "backend.app.routers.scenes.digest_lock",
+            side_effect=DigestLockUnavailable("busy"),
+        ), patch("backend.app.routers.scenes.storage.put_bytes") as busy_put:
+            busy_upload = self.client.put(
+                f"/api/v1/scenes/{scene_id}/assets/assets/models/busy.glb",
+                headers=owner_headers,
+                files={"file": ("busy.glb", b"busy", "model/gltf-binary")},
+            )
+        self.assertEqual(busy_upload.status_code, 503, busy_upload.text)
+        self.assertEqual(busy_upload.headers.get("retry-after"), "1")
+        busy_put.assert_not_called()
 
         gateway_response = self.client.post(
             "/api/v1/gateways",
