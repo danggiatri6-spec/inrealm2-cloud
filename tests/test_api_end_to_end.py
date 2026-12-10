@@ -190,6 +190,23 @@ class CloudApiEndToEndTests(unittest.TestCase):
             replay = self.client.get(f"/api/v1/preview/{ticket}")
             self.assertEqual(replay.status_code, 404)
 
+        gateway_revoked = self.client.post(
+            f"/api/v1/gateways/{gateway['id']}/revoke",
+            headers=owner_headers,
+        )
+        self.assertEqual(gateway_revoked.status_code, 200, gateway_revoked.text)
+        gateway_denied = self.client.post(
+            "/api/v1/sl/region-presence",
+            headers={"X-InRealm-Gateway": gateway["token"]},
+            json={
+                "region_name": "E2E Region",
+                "region_corner": "<0, 0, 0>",
+                "gateway_owner_id": "owner-e2e",
+                "avatar_id": "avatar-after-revoke",
+            },
+        )
+        self.assertEqual(gateway_denied.status_code, 401)
+
         credential_id = issued.json()["credential_id"]
         with patch("backend.app.routers.owners.PROVISIONING_KEY", provisioning_key):
             revoked = self.client.post(
