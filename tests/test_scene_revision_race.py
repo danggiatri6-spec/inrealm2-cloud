@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -15,6 +16,39 @@ from backend.app.schemas import RevisionCreate
 
 
 class SceneRevisionRaceTests(unittest.TestCase):
+    def test_publish_fails_closed_when_scene_pack_validator_is_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = create_engine(f"sqlite:///{Path(tmp) / 'validator-unavailable.db'}")
+            Base.metadata.create_all(engine)
+            try:
+                with Session(engine) as db:
+                    db.add(Scene(id="scene-validator", owner_id="owner-validator", title="Validator"))
+                    db.commit()
+                    real_import = __import__
+
+                    def guarded_import(name, *args, **kwargs):
+                        if name == "packages.scene_pack.inrealm_scene_pack":
+                            raise ImportError("simulated missing validator")
+                        return real_import(name, *args, **kwargs)
+
+                    manifest = {
+                        "format": "inrealm-scene-pack",
+                        "formatVersion": 1,
+                        "scene": {"id": "scene-validator", "title": "Validator"},
+                        "content": {"models": []},
+                    }
+                    with patch("builtins.__import__", side_effect=guarded_import):
+                        with self.assertRaises(HTTPException) as ctx:
+                            create_revision(
+                                "scene-validator",
+                                RevisionCreate(manifest=manifest),
+                                owner_id="owner-validator",
+                                db=db,
+                            )
+                    self.assertEqual(ctx.exception.status_code, 503)
+            finally:
+                engine.dispose()
+
     def test_stale_concurrent_publisher_gets_conflict_instead_of_duplicate_revision(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             engine = create_engine(f"sqlite:///{Path(tmp) / 'revision-race.db'}")
