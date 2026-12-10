@@ -17,6 +17,24 @@ class ErrorEnvelope(BaseModel):
     error: ErrorBody
 
 
+class OwnerCredentialCreate(BaseModel):
+    owner_id: str = Field(min_length=3, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:@-]*$")
+    label: str = Field(default="", max_length=160)
+
+
+class OwnerCredentialOut(BaseModel):
+    credential_id: str
+    owner_id: str
+    api_key: str
+    created_at: datetime
+
+
+class OwnerCredentialRevokeOut(BaseModel):
+    credential_id: str
+    revoked: bool
+    revoked_at: datetime
+
+
 class SceneCreate(BaseModel):
     title: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=4000)
