@@ -8,9 +8,7 @@
 
 ## Runtime boundary
 
-The Cloud service is an API service only. It does not package or serve the Web Viewer or owner UI. The API may redirect `/preview/{ticket}` to the separately hosted viewer using `INREALM_VIEWER_BASE_URL`.
-
-The following origins have distinct purposes:
+The Cloud service is an API service only. It does not package or serve the Web Viewer or owner UI. The API redirects `/preview/{ticket}` to the separately hosted viewer using `INREALM_VIEWER_BASE_URL`.
 
 | Variable | Purpose |
 |---|---|
@@ -21,7 +19,7 @@ The following origins have distinct purposes:
 | `INREALM_ENV` | Set to `production` for deployed environments; defaults to `development`. |
 | `INREALM_DATA_DIR` | Writable persistent data directory for local SQLite and content-addressed storage. |
 
-Production deployments must use HTTPS, a strong unique owner credential, persistent storage, backups, and explicit CORS origins. Never commit production credentials or customer data.
+Production deployments must use HTTPS for both public origins, a strong unique owner credential, persistent storage, backups, and explicit CORS origins. Never commit production credentials or customer data.
 
 ## Migration inventory
 
@@ -43,7 +41,7 @@ This is a source migration baseline, not a production release. The following req
 1. Owner authentication is a single shared API key and maps all callers to one local owner identity; proper user identity, authorization, rotation and tenant isolation are not implemented.
 2. SQLite is the current persistence implementation; production database selection, migrations, backup/restore and concurrency testing remain open.
 3. Rate limiting is process-local and is not suitable for multiple Cloud instances.
-4. Preview-ticket redemption/single-use semantics and visitor/gateway/region scope need explicit enforcement and tests; the current bootstrap handler marks a ticket redeemed but does not reject a previously redeemed ticket.
+4. Preview-ticket single-use redemption now uses an atomic database update, but visitor/gateway/region scope, race behavior and replay rejection still need automated integration tests.
 5. Upload handling, MIME validation, storage quotas, and full threat-model tests need a production audit.
 6. CORS and URL origins must be configured for the actual deployed Viewer/API domains.
 7. The Viewer must be changed to call the Cloud API origin explicitly and consume absolute asset-grant URLs.
