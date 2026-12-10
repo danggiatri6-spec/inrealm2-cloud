@@ -17,10 +17,11 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_CORS_ORIGINS` | Comma-separated exact browser origins allowed to call the API. Do not use wildcard origins with credentials. |
 | `INREALM_PROVISIONING_KEY` | Privileged server-side key for issuing and revoking owner credentials. Required in production; never expose to browsers. |
 | `INREALM_REDIS_URL` | Redis connection URL for shared sliding-window rate limiting. Required in production. |
+| `INREALM_DATABASE_URL` | PostgreSQL connection URL using `postgresql+psycopg://`. Required in production. |
 | `INREALM_ENV` | Set to `production` for deployed environments; defaults to `development`. |
 | `INREALM_DATA_DIR` | Writable persistent data directory for local SQLite and content-addressed storage. |
 
-Production deployments must use HTTPS for both public origins, a strong unique provisioning key, Redis with network access restricted to Cloud services, persistent storage, backups, and explicit CORS origins. Never commit production credentials or customer data.
+Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL, Redis with network access restricted to Cloud services, persistent object storage, backups, and explicit CORS origins. Never commit production credentials or customer data.
 
 ## Owner credential model
 
@@ -36,6 +37,10 @@ The provisioning key must never be sent to a Viewer/browser or stored in client 
 ## Distributed rate limiting
 
 SL region-presence requests use a Redis sorted-set sliding window with an atomic Lua script. All Cloud API instances share the same counter, and Redis failure returns HTTP 503 in production rather than silently disabling throttling. The process-local fallback exists only for development and tests.
+
+## Database and migrations
+
+Production requires PostgreSQL through the psycopg 3 driver. SQLite remains a development/test convenience and is rejected by production configuration. Alembic migrations are applied explicitly during deployment with `alembic upgrade head`; production startup does not silently mutate the schema. The initial revision creates the current SQLAlchemy metadata as the migration baseline. Future schema changes must use new reviewed Alembic revisions.
 
 ## Migration inventory
 
@@ -55,22 +60,24 @@ The web client files are intentionally not migrated as backend code.
 This is a source migration baseline, not a production release. The following require remediation before public deployment:
 
 1. Owner credentials now resolve to separate owner identities, but there is not yet an end-user login, email verification, OAuth/OIDC integration, or self-service credential rotation flow. Owner provisioning remains an operator action.
-2. SQLite is the current persistence implementation; production database selection, schema migration tooling, backup/restore and concurrency testing remain open.
+2. PostgreSQL support and an initial Alembic baseline are present, but a managed database, backup/restore drills, connection-pool sizing, migration rollback strategy and concurrent-write tests remain open.
 3. Redis-backed rate limiting is implemented, but Redis deployment, TLS/auth configuration, availability and load tests must be completed before production.
-4. Preview-ticket single-use redemption now uses an atomic database update, but visitor/gateway/region scope, race behavior and replay rejection still need automated integration tests.
-5. Upload handling, MIME validation, storage quotas, and full threat-model tests need a production audit.
-6. CORS and URL origins must be configured for the actual deployed Viewer/API domains.
-7. The Viewer must be changed to call the Cloud API origin explicitly and consume absolute asset-grant URLs.
+4. Asset storage is still local filesystem storage. Production requires a durable private object-storage backend with lifecycle and backup policies.
+5. Preview-ticket single-use redemption now uses an atomic database update, but visitor/gateway/region scope, race behavior and replay rejection still need automated integration tests.
+6. Upload handling, MIME validation, storage quotas, and full threat-model tests need a production audit.
+7. CORS and URL origins must be configured for the actual deployed Viewer/API domains.
+8. The Viewer must be changed to call the Cloud API origin explicitly and consume absolute asset-grant URLs.
 
 ## Acceptance gates before deleting backend code from `inrealm2`
 
-- [ ] Cloud CI passes for all backend and Scene Pack tests.
+- [ ] Cloud CI passes for all backend and Scene Pack tests, including Alembic bootstrap.
 - [ ] Cloud API starts independently without `web/viewer` or `web/owner` directories.
 - [ ] Health, owner provisioning/auth/revocation, Scene CRUD, revisions, asset upload/delivery, gateway create/revoke, and SL presence handoff pass integration tests.
+- [ ] PostgreSQL migration, backup/restore and concurrent access tests pass.
 - [ ] Redis-backed rate-limit tests pass and production Redis connectivity/load tests are completed.
 - [ ] Viewer uses configured HTTPS Cloud API base URL; no dependency on local FastAPI or same-origin relative API paths remains.
 - [ ] LSL gateway uses the deployed HTTPS endpoint and a unique revocable gateway token.
-- [ ] Persistent storage and database backup/restore are verified.
+- [ ] Durable object storage and backup/restore are verified.
 - [ ] Security audit closes the known limitations above or explicitly accepts documented residual risk.
 - [ ] Cloud migration is merged and tagged; a rollback point exists.
 - [ ] Only then remove migrated backend implementation from `inrealm2`, preserving public contracts, schemas, Viewer and client-facing examples.
