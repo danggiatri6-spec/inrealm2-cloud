@@ -22,6 +22,12 @@ REDIS_URL = os.getenv("INREALM_REDIS_URL")
 if APP_ENV == "production" and not REDIS_URL:
     raise RuntimeError("INREALM_REDIS_URL must be set in production")
 
+DATABASE_URL = os.getenv("INREALM_DATABASE_URL") or f"sqlite:///{DB_PATH}"
+if APP_ENV == "production" and not os.getenv("INREALM_DATABASE_URL"):
+    raise RuntimeError("INREALM_DATABASE_URL must be set in production")
+if APP_ENV == "production" and not DATABASE_URL.startswith("postgresql+psycopg://"):
+    raise RuntimeError("Production database must use the PostgreSQL psycopg driver")
+
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_VIEWER_BASE_URL = os.getenv(
     "INREALM_VIEWER_BASE_URL",
