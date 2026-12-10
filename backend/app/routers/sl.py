@@ -104,6 +104,10 @@ def region_presence(
         raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
     if scene.status != "published":
         raise HTTPException(status_code=404, detail="Bound Scene is not published")
+    # A published Scene is not automatically shareable: private visibility
+    # must remain private even when a region binding exists.
+    if scene.visibility not in {"unlisted", "public"}:
+        raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
     if scene.current_revision < 1:
         raise HTTPException(status_code=404, detail="Bound Scene has no revision")
 
