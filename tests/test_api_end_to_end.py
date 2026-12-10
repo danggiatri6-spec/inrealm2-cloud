@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import struct
 import unittest
 from unittest.mock import patch
 from contextlib import ExitStack
@@ -14,6 +16,18 @@ from sqlalchemy.pool import StaticPool
 from backend.app.database import Base, get_db
 from backend.app.main import app
 from backend.app.models import PreviewTicket
+
+
+def minimal_glb(document: dict | None = None) -> bytes:
+    payload = json.dumps(document or {"asset": {"version": "2.0"}}).encode("utf-8")
+    payload += b" " * ((4 - len(payload) % 4) % 4)
+    total = 12 + 8 + len(payload)
+    return (
+        b"glTF"
+        + struct.pack("<II", 2, total)
+        + struct.pack("<II", len(payload), 0x4E4F534A)
+        + payload
+    )
 
 
 class CloudApiEndToEndTests(unittest.TestCase):
@@ -83,7 +97,7 @@ class CloudApiEndToEndTests(unittest.TestCase):
         )
         self.assertEqual(binding.status_code, 201, binding.text)
 
-        asset_bytes = b"e2e-glb-asset"
+        asset_bytes = minimal_glb()
         stored: dict[str, bytes] = {}
         with ExitStack() as stack:
             stack.enter_context(patch(
@@ -117,6 +131,35 @@ class CloudApiEndToEndTests(unittest.TestCase):
                 )
                 self.assertEqual(oversized.status_code, 413, oversized.text)
                 put_oversized.assert_not_called()
+
+            # Direct API uploads must not bypass the Scene Pack rule
+            # that glTF buffers/images cannot reference arbitrary external URLs.
+            external_gltf = json.dumps({
+                "asset": {"version": "2.0"},
+                "buffers": [{"uri": "https://untrusted.example/payload.bin"}],
+            }).encode("utf-8")
+            external_upload = self.client.put(
+                f"/api/v1/scenes/{scene_id}/assets/assets/models/external.gltf",
+                headers=owner_headers,
+                files={"file": ("external.gltf", external_gltf, "model/gltf+json")},
+            )
+            self.assertEqual(external_upload.status_code, 200, external_upload.text)
+            external_manifest = {
+                "format": "inrealm-scene-pack",
+                "formatVersion": 1,
+                "scene": {"id": scene_id, "title": "E2E Scene"},
+                "content": {"models": [{
+                    "id": "external",
+                    "asset": "assets/models/external.gltf",
+                }]},
+            }
+            with patch("backend.app.storage.exists", return_value=True):
+                rejected_revision = self.client.post(
+                    f"/api/v1/scenes/{scene_id}/revisions",
+                    headers=owner_headers,
+                    json={"manifest": external_manifest},
+                )
+            self.assertEqual(rejected_revision.status_code, 422, rejected_revision.text)
 
             manifest = {
                 "format": "inrealm-scene-pack",
