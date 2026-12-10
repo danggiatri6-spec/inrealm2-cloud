@@ -6,11 +6,13 @@ from collections.abc import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from .config import DB_PATH
+from .config import APP_ENV, DATABASE_URL
 
+connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite:") else {}
 engine = create_engine(
-    f"sqlite:///{DB_PATH}",
-    connect_args={"check_same_thread": False},
+    DATABASE_URL,
+    connect_args=connect_args,
+    pool_pre_ping=True,
     echo=False,
 )
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
@@ -29,6 +31,12 @@ def get_db() -> Generator[Session, None, None]:
 
 
 def init_db() -> None:
+    """Create tables automatically only for development and tests.
+
+    Production schema changes are applied explicitly with Alembic during deployment,
+    before the new application version is started.
+    """
     from . import models  # noqa: F401
 
-    Base.metadata.create_all(bind=engine)
+    if APP_ENV != "production":
+        Base.metadata.create_all(bind=engine)
