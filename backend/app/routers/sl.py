@@ -124,7 +124,7 @@ def region_presence(
         ticket_hash=hash_token(raw_ticket),
         scene_id=scene.id,
         revision_number=scene.current_revision,
-        avatar_id=body.avatar_id,
+        avatar_id=avatar_scope,  # retain only a one-way hash of the external SL identifier
         gateway_id=gateway.id,
         expires_at=datetime.now(timezone.utc) + timedelta(seconds=PREVIEW_TICKET_TTL),
     )
