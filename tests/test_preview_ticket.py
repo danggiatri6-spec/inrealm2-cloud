@@ -48,6 +48,17 @@ class PreviewTicketTests(unittest.TestCase):
         self.session.close()
         self.engine.dispose()
 
+    def test_expired_ticket_cannot_be_redeemed(self) -> None:
+        row = self.session.query(PreviewTicket).filter_by(id="pt-preview").one()
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        self.session.commit()
+
+        with self.assertRaises(HTTPException) as ctx:
+            preview_bootstrap(self.raw_ticket, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.session.refresh(row)
+        self.assertFalse(row.redeemed)
+
     def test_ticket_can_be_redeemed_only_once(self) -> None:
         result = preview_bootstrap(self.raw_ticket, db=self.session)
         self.assertEqual(result.scene_id, "scene-preview")
