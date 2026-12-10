@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 
 from backend.app.database import Base, get_db
 from backend.app.main import app
-from backend.app.models import PreviewTicket
+from backend.app.models import BlobUploadIntent, PreviewTicket
 
 
 def minimal_glb(document: dict | None = None) -> bytes:
@@ -120,6 +120,11 @@ class CloudApiEndToEndTests(unittest.TestCase):
             self.assertEqual(upload.status_code, 200, upload.text)
             digest = sha256(asset_bytes).hexdigest()
             self.assertEqual(upload.json()["sha256"], digest)
+            with self.Session() as db:
+                intent = db.query(BlobUploadIntent).filter_by(sha256=digest).one()
+                self.assertEqual(intent.state, "committed")
+                self.assertEqual(intent.owner_id, "owner-e2e")
+                self.assertEqual(intent.scene_id, scene_id)
 
             with patch("backend.app.routers.scenes.MAX_ASSET_BYTES", 4), patch(
                 "backend.app.storage.put_bytes"
