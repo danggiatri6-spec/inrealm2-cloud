@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from fastapi import HTTPException
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
@@ -80,6 +80,7 @@ class PostgreSQLGatewayRevocationTests(unittest.TestCase):
         delivery_entered_storage = threading.Event()
         allow_delivery_to_finish = threading.Event()
         revoke_started = threading.Event()
+        revoke_update_started = threading.Event()
         revoke_finished = threading.Event()
         delivery_result: list[bytes] = []
         thread_errors: list[str] = []
@@ -110,8 +111,14 @@ class PostgreSQLGatewayRevocationTests(unittest.TestCase):
             finally:
                 revoke_finished.set()
 
+        def observe_gateway_update(conn, cursor, statement, parameters, context, executemany):
+            normalized = statement.lstrip().upper()
+            if normalized.startswith("UPDATE GATEWAY_CREDENTIALS"):
+                revoke_update_started.set()
+
         delivery_thread = threading.Thread(target=deliver)
         revoke_thread = threading.Thread(target=revoke)
+        event.listen(self.engine, "before_cursor_execute", observe_gateway_update)
         try:
             with patch("backend.app.routers.preview.storage.get_bytes", side_effect=blocked_storage_read):
                 delivery_thread.start()
@@ -121,6 +128,7 @@ class PostgreSQLGatewayRevocationTests(unittest.TestCase):
                 )
                 revoke_thread.start()
                 self.assertTrue(revoke_started.wait(timeout=5))
+                self.assertTrue(revoke_update_started.wait(timeout=5), "revoke did not reach its gateway UPDATE")
                 self.assertFalse(
                     revoke_finished.wait(timeout=0.5),
                     "gateway revoke completed while an authorized delivery still held its shared lock",
@@ -129,6 +137,7 @@ class PostgreSQLGatewayRevocationTests(unittest.TestCase):
                 delivery_thread.join(timeout=10)
                 revoke_thread.join(timeout=10)
         finally:
+            event.remove(self.engine, "before_cursor_execute", observe_gateway_update)
             allow_delivery_to_finish.set()
             delivery_thread.join(timeout=10)
             if revoke_thread.ident is not None:
