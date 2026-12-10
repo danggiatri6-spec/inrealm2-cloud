@@ -180,3 +180,36 @@ class OwnerAssetBlob(Base):
     owner_id: Mapped[str] = mapped_column(String(128), primary_key=True)
     sha256: Mapped[str] = mapped_column(String(64), primary_key=True)
     size_bytes: Mapped[int] = mapped_column(BigInteger)
+
+class BlobUploadIntent(Base):
+    """Durable record of an in-flight content-addressed object write.
+
+    The intent is committed before storage I/O so a process crash can be
+    diagnosed without guessing whether an unreferenced blob is safe to delete.
+    """
+
+    __tablename__ = "blob_upload_intents"
+    __table_args__ = (
+        # Keep the state machine constrained even when writes bypass the ORM.
+        __import__("sqlalchemy").CheckConstraint(
+            "state IN ('pending', 'stored', 'committed', 'failed')",
+            name="ck_blob_upload_intent_state",
+        ),
+        __import__("sqlalchemy").CheckConstraint(
+            "size_bytes >= 0",
+            name="ck_blob_upload_intent_size_nonnegative",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    owner_id: Mapped[str] = mapped_column(String(128), index=True)
+    scene_id: Mapped[str] = mapped_column(String(128), index=True)
+    asset_path: Mapped[str] = mapped_column(String(512))
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    media_type: Mapped[str] = mapped_column(String(128))
+    state: Mapped[str] = mapped_column(String(16), default="pending", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+\n
