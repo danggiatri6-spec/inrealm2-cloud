@@ -138,6 +138,7 @@ class PreviewTicket(Base):
     ticket_hash: Mapped[str] = mapped_column(String(128), unique=True, index=True)
     scene_id: Mapped[str] = mapped_column(String(128), index=True)
     revision_number: Mapped[int] = mapped_column(Integer)
+    # SHA-256 of the external SL avatar UUID; raw visitor identifiers are not retained.
     avatar_id: Mapped[str] = mapped_column(String(64), index=True)
     gateway_id: Mapped[str] = mapped_column(String(64))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
