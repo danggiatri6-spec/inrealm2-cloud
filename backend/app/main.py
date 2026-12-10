@@ -24,7 +24,8 @@ app = FastAPI(title="InRealm2 Cloud API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ALLOWED_ORIGINS,
-    allow_credentials=True,
+    # Viewer uses explicit API headers, not cross-origin cookies.
+    allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=[
         "Authorization",
