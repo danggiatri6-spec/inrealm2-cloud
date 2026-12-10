@@ -110,6 +110,23 @@ class PreviewTicketTests(unittest.TestCase):
         self.assertEqual(self.session.query(PreviewTicket).filter_by(id="pt-preview").one().redeemed, False)
         get_bytes.assert_not_called()
 
+    def test_revoking_an_unrelated_gateway_does_not_invalidate_ticket(self) -> None:
+        self.session.add(
+            GatewayCredential(
+                id="gateway-unrelated",
+                owner_id="owner-preview",
+                token_hash="u" * 64,
+                revoked=True,
+            )
+        )
+        self.session.commit()
+
+        result = preview_bootstrap(self.raw_ticket, db=self.session)
+        self.assertEqual(result.scene_id, "scene-preview")
+        self.assertTrue(
+            self.session.query(PreviewTicket).filter_by(id="pt-preview").one().redeemed
+        )
+
     def test_ticket_can_be_redeemed_only_once(self) -> None:
         result = preview_bootstrap(self.raw_ticket, db=self.session)
         self.assertEqual(result.scene_id, "scene-preview")
