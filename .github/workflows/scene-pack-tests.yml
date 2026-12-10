@@ -1,11 +1,16 @@
-name: Scene Pack tests
+name: Cloud backend and Scene Pack tests
 
 on:
+  push:
+    branches:
+      - main
+      - migration/backend-import
   pull_request:
     paths:
+      - "backend/**"
       - "packages/scene_pack/**"
-      - "tests/scene_pack/**"
-      - "schemas/scene-pack-v1.schema.json"
+      - "tests/**"
+      - "schemas/**"
       - ".github/workflows/scene-pack-tests.yml"
 
 jobs:
