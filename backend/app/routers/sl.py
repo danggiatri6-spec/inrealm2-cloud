@@ -66,7 +66,7 @@ def region_presence(
     gateway: GatewayCredential = Depends(resolve_gateway),
     db: Session = Depends(get_db),
 ) -> RegionPresenceResponse:
-    check_rate(f"presence:{gateway.id}:{body.avatar_id}")
+    check_rate(f"presence:{gateway.id}")
 
     binding = _select_region_binding(
         db,
