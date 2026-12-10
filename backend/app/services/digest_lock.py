@@ -41,7 +41,7 @@ def digest_lock(
     )
     acquired = False
     try:
-        connection.execute(text("SET lock_timeout = :timeout"), {"timeout": LOCK_TIMEOUT})
+        connection.execute(text("SELECT set_config('lock_timeout', :timeout, false)"), {"timeout": LOCK_TIMEOUT})
         connection.execute(
             text("SELECT pg_advisory_lock(hashtextextended(:digest, 0))"),
             {"digest": sha256},
