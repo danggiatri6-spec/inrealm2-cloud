@@ -116,6 +116,9 @@ The default owner quota is 10 GiB and can be changed with `INREALM_OWNER_STORAGE
 
 ## Read-only orphan blob audit
 
+The required review and manual recovery procedure is documented in [Content-addressed blob orphan recovery](content-addressed-blob-orphan-recovery.md). Automated deletion is intentionally disabled: the current upload path has no durable upload-intent state machine or digest-level lock shared with a collector. Never delete a candidate while uploads are active; use the maintenance-window procedure in that runbook.
+
+
 Run `python scripts/audit_orphan_blobs.py --min-age-hours 24` to produce a JSON report of content-addressed objects older than the safety window that have no matching digest in either the current `assets` table or immutable `revision_assets` table. The command supports local storage and S3-compatible storage, paginates S3 listings, and reports unrecognized key layouts separately. It never deletes or modifies objects. A database query failure aborts the command rather than treating the reference set as empty. For S3, the operator identity running this audit needs `s3:ListBucket` on the configured bucket and `s3:GetObject` is not required; the API runtime identity should not receive bucket-list permission solely for this audit. Review reports manually and retain a safety window before any separately reviewed cleanup design. Current and historical revision references are both protected; object-store noncurrent versions and provider-specific lifecycle behavior are outside this report.
 
 
