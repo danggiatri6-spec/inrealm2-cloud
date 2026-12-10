@@ -25,6 +25,7 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |
 | `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |
 | `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
+| `INREALM_OWNER_STORAGE_QUOTA_BYTES` | Per-owner logical storage quota in bytes; defaults to 10 GiB. Existing usage is backfilled by Alembic. |
 
 Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL with sslmode=require or stronger, Redis over rediss://, a private S3-compatible object bucket (HTTPS endpoint when custom), backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
 
@@ -75,7 +76,7 @@ This is a source migration baseline, not a production release. The following req
 3. Redis-backed rate limiting is implemented, but Redis deployment, TLS/auth configuration, availability and load tests must be completed before production.
 4. A private S3-compatible object-storage backend is implemented and required by production configuration, but bucket policy, IAM role/credential provisioning, lifecycle, replication and backup/restore drills remain deployment tasks.
 5. Preview-ticket single-use redemption uses an atomic database update and is covered by PostgreSQL two-session race and replay tests. SL gateway tenant ownership is checked at the handoff boundary; full deployed Viewer/SL end-to-end tests remain open.
-6. Upload handling has bounded reads and MIME validation; asset reads verify the content-addressed SHA-256 and maximum size. Per-owner storage quotas, object-store lifecycle controls, and the full threat-model audit remain open.
+6. Upload handling has bounded reads and MIME validation; asset reads verify the content-addressed SHA-256 and maximum size. Per-owner logical storage quotas are enforced transactionally: a digest is charged once per owner across all scenes, and the same physical digest is accounted separately for different owners. PostgreSQL serializes quota decisions with an owner usage-row lock. Object-store lifecycle controls and the full threat-model audit remain open.
 7. CORS and URL origins must be configured for the actual deployed Viewer/API domains.
 8. The Viewer must be changed to call the Cloud API origin explicitly and consume absolute asset-grant URLs.
 
@@ -97,3 +98,8 @@ This is a source migration baseline, not a production release. The following req
 ## Presence rate-limit scopes
 
 SL region-presence requests are checked against two independent sliding-window scopes in one Redis Lua operation: a gateway-wide ceiling (`INREALM_PRESENCE_RATE`, default 300/minute) and a per-avatar ceiling within that gateway (`INREALM_PRESENCE_AVATAR_RATE`, default 30/minute). The avatar identifier is SHA-256 hashed before it is used in the Redis key. Both keys carry the same gateway hash tag so the multi-key Lua script also works with Redis Cluster slot routing. Both scopes are checked before either counter is incremented; a rejected request does not consume the other scope's quota. The gateway ceiling remains the hard aggregate cap. Tune both values from measured traffic and load tests before production.
+
+
+## Owner storage quotas
+
+The default owner quota is 10 GiB and can be changed with `INREALM_OWNER_STORAGE_QUOTA_BYTES`. The quota is logical per-owner usage, not physical bucket billing: one SHA-256 digest is counted once for each owner even when linked from multiple scenes or paths; two owners referencing the same content each consume their own logical quota. Alembic migration `0002_owner_asset_quota` backfills existing distinct owner/digest usage before enforcement. Upload registration locks the owner's usage row in PostgreSQL and updates the usage ledger and Asset row in the same transaction. A quota rejection returns HTTP 413. Operators should review existing owner usage and set an appropriate quota before deployment; raising the configured quota does not require a schema migration.
