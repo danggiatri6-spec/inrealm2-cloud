@@ -68,7 +68,7 @@ def build_quota_audit_report(
         ledger_totals[owner] += size
 
     usage_mismatches = []
-    for owner in sorted(set(ledger_totals) | set(usage)):
+    for owner in sorted(set(ledger_totals) | set(usage) | {owner for owner, _digest in expected_sizes}):
         row = usage.get(owner)
         actual = ledger_totals.get(owner, 0)
         if row is None:
