@@ -5,7 +5,7 @@ import hmac
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..config import PROVISIONING_KEY
@@ -29,8 +29,8 @@ def require_provisioning_key(
 @router.post("", response_model=OwnerCredentialOut, status_code=201)
 def create_owner_credential(
     body: OwnerCredentialCreate,
-    _: None = __import__("fastapi").Depends(require_provisioning_key),
-    db: Session = __import__("fastapi").Depends(get_db),
+    _: None = Depends(require_provisioning_key),
+    db: Session = Depends(get_db),
 ) -> OwnerCredentialOut:
     raw_key = new_opaque_id("irk_", 32)
     row = OwnerCredential(
@@ -53,8 +53,8 @@ def create_owner_credential(
 @router.post("/{credential_id}/revoke", response_model=OwnerCredentialRevokeOut)
 def revoke_owner_credential(
     credential_id: str,
-    _: None = __import__("fastapi").Depends(require_provisioning_key),
-    db: Session = __import__("fastapi").Depends(get_db),
+    _: None = Depends(require_provisioning_key),
+    db: Session = Depends(get_db),
 ) -> OwnerCredentialRevokeOut:
     row = db.query(OwnerCredential).filter(OwnerCredential.id == credential_id).one_or_none()
     if row is None:
