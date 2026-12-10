@@ -43,6 +43,7 @@ class EphemeralCleanupTests(unittest.TestCase):
                 revision_number=1,
                 asset_path="models/a.glb",
                 sha256="d" * 64,
+                gateway_id="gateway-a",
                 expires_at=now - timedelta(seconds=1),
             ),
             AssetGrant(
@@ -52,6 +53,7 @@ class EphemeralCleanupTests(unittest.TestCase):
                 revision_number=1,
                 asset_path="models/b.glb",
                 sha256="f" * 64,
+                gateway_id="gateway-a",
                 expires_at=now + timedelta(minutes=5),
             ),
         ])
