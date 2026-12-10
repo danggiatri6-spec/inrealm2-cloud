@@ -195,7 +195,9 @@ async def upload_asset(
         digest = storage.put_bytes(data)
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
-    media = file.content_type or "application/octet-stream"
+    media = (file.content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    if len(media) > 128 or "/" not in media or any(char.isspace() for char in media):
+        raise HTTPException(status_code=400, detail="Invalid asset media type")
     existing = (
         db.query(Asset)
         .filter(Asset.scene_id == scene_id, Asset.asset_path == asset_path, Asset.sha256 == digest)
