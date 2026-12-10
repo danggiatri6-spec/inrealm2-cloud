@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from fastapi import HTTPException
 from sqlalchemy import create_engine
@@ -59,6 +60,21 @@ class PreviewTicketTests(unittest.TestCase):
         self.session.refresh(row)
         self.assertFalse(row.redeemed)
 
+
+    def test_ticket_is_expired_at_the_exact_expiry_instant(self) -> None:
+        row = self.session.query(PreviewTicket).filter_by(id="pt-preview").one()
+        exact_expiry = datetime(2030, 1, 1, tzinfo=timezone.utc)
+        row.expires_at = exact_expiry
+        self.session.commit()
+
+        with patch("backend.app.routers.preview.datetime") as clock:
+            clock.now.return_value = exact_expiry
+            clock.timezone = timezone
+            with self.assertRaises(HTTPException) as ctx:
+                preview_bootstrap(self.raw_ticket, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.session.refresh(row)
+        self.assertFalse(row.redeemed)
 
     def test_ticket_expiring_between_lookup_and_atomic_claim_is_rejected(self) -> None:
         real_session = self.session
