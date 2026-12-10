@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
-from backend.app.models import PreviewTicket, Scene, SceneRevision
+from backend.app.models import GatewayCredential, PreviewTicket, Scene, SceneRevision
 from backend.app.routers.preview import preview_bootstrap
 from backend.app.security import hash_token
 
@@ -43,6 +43,12 @@ class PostgreSQLPreviewTicketConcurrencyTests(unittest.TestCase):
         with Session(self.engine) as setup:
             setup.add(Scene(id=scene_id, owner_id="owner-concurrency", title="Concurrency test"))
             setup.flush()
+            setup.add(GatewayCredential(
+                id="gateway-concurrency",
+                owner_id="owner-concurrency",
+                token_hash=hash_token(f"gateway-token-{suffix}"),
+                revoked=False,
+            ))
             setup.add(SceneRevision(
                 scene_id=scene_id,
                 revision_number=1,
@@ -107,6 +113,9 @@ class PostgreSQLPreviewTicketConcurrencyTests(unittest.TestCase):
                 ticket = cleanup.get(PreviewTicket, ticket_id)
                 if ticket is not None:
                     cleanup.delete(ticket)
+                gateway = cleanup.get(GatewayCredential, "gateway-concurrency")
+                if gateway is not None:
+                    cleanup.delete(gateway)
                 revision = cleanup.query(SceneRevision).filter_by(scene_id=scene_id).one_or_none()
                 if revision is not None:
                     cleanup.delete(revision)
