@@ -47,6 +47,12 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
     scene = db.query(Scene).filter(Scene.id == pt.scene_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Scene not found")
+    # A ticket is only a short-lived handoff, not a permanent share grant.
+    # Re-check current publication and visibility when it is redeemed so an
+    # owner can immediately withdraw visitor access by unpublishing or making
+    # the Scene private.
+    if scene.status != "published" or scene.visibility not in {"unlisted", "public"}:
+        raise HTTPException(status_code=404, detail="Scene is not available for visitor preview")
     rev = (
         db.query(SceneRevision)
         .filter(
@@ -137,9 +143,12 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
     link = (
         db.query(RevisionAsset)
         .join(SceneRevision)
+        .join(Scene, Scene.id == SceneRevision.scene_id)
         .filter(
             SceneRevision.scene_id == row.scene_id,
             SceneRevision.revision_number == row.revision_number,
+            Scene.status == "published",
+            Scene.visibility.in_({"unlisted", "public"}),
             RevisionAsset.asset_path == row.asset_path,
             RevisionAsset.sha256 == row.sha256,
         )
