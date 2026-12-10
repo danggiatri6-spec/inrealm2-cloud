@@ -31,6 +31,11 @@ def main() -> int:
     # Query failure aborts the audit; an empty result must never be mistaken for
     # an empty ledger when the database is unavailable.
     with SessionLocal() as db:
+        # All four ledger/reference queries must observe one database snapshot.
+        # PostgreSQL READ COMMITTED could otherwise mix states across queries
+        # while concurrent uploads or publishes are committing.
+        if db.bind is not None and db.bind.dialect.name == "postgresql":
+            db.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         current_assets = [
             {"owner_id": owner, "sha256": digest, "size_bytes": size}
             for owner, digest, size in db.execute(
