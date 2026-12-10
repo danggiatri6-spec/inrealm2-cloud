@@ -32,6 +32,9 @@ class StandaloneCloudStartupTests(unittest.TestCase):
                 preflight.headers.get("access-control-allow-origin"),
                 "http://localhost:3000",
             )
+            self.assertIn("GET", preflight.headers.get("access-control-allow-methods", ""))
+            self.assertIn("content-type", preflight.headers.get("access-control-allow-headers", "").lower())
+            self.assertNotIn("access-control-allow-credentials", preflight.headers)
 
             schema = client.get("/openapi.json")
             self.assertEqual(schema.status_code, 200)
