@@ -10,7 +10,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
-from backend.app.models import PreviewTicket, Scene, SceneRevision
+from backend.app.models import GatewayCredential, PreviewTicket, Scene, SceneRevision
 from backend.app.routers.preview import preview_bootstrap
 from backend.app.security import hash_token
 
@@ -23,6 +23,7 @@ class PreviewTicketTests(unittest.TestCase):
         self.raw_ticket = "tkt_one_time_test_token"
         scene = Scene(id="scene-preview", owner_id="owner-preview", title="Preview Scene")
         self.session.add(scene)
+        self.session.add(GatewayCredential(id="gateway-preview", owner_id="owner-preview", token_hash="g" * 64))
         self.session.flush()
         self.session.add(
             SceneRevision(
@@ -96,6 +97,18 @@ class PreviewTicketTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         row = real_session.query(PreviewTicket).filter_by(id="pt-preview").one()
         self.assertFalse(row.redeemed)
+
+    def test_revoked_gateway_cannot_redeem_existing_preview_ticket(self) -> None:
+        gateway = self.session.query(GatewayCredential).filter_by(id="gateway-preview").one()
+        gateway.revoked = True
+        self.session.commit()
+
+        with patch("backend.app.routers.preview.storage.get_bytes") as get_bytes:
+            with self.assertRaises(HTTPException) as ctx:
+                preview_bootstrap(self.raw_ticket, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(self.session.query(PreviewTicket).filter_by(id="pt-preview").one().redeemed, False)
+        get_bytes.assert_not_called()
 
     def test_ticket_can_be_redeemed_only_once(self) -> None:
         result = preview_bootstrap(self.raw_ticket, db=self.session)
