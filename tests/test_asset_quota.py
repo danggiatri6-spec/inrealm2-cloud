@@ -124,6 +124,41 @@ class OwnerAssetQuotaTests(unittest.TestCase):
         usage = self.db.get(OwnerStorageUsage, "owner-a")
         self.assertIsNone(usage)
 
+    def test_database_commit_failure_after_object_write_retains_failed_intent(self) -> None:
+        class Upload:
+            content_type = "model/gltf-binary"
+
+            async def read(self, limit):
+                return b"commit-failure-payload"
+
+        original_commit = self.db.commit
+        commit_calls = 0
+
+        def fail_asset_commit_once():
+            nonlocal commit_calls
+            commit_calls += 1
+            if commit_calls == 2:
+                raise RuntimeError("simulated database commit failure")
+            return original_commit()
+
+        payload_digest = scene_router.storage.sha256_bytes(b"commit-failure-payload")
+        with patch.object(
+            scene_router.storage, "put_bytes", return_value=payload_digest
+        ) as put, patch.object(self.db, "commit", side_effect=fail_asset_commit_once):
+            with self.assertRaisesRegex(RuntimeError, "simulated database commit failure"):
+                asyncio.run(
+                    scene_router.upload_asset(
+                        "scene-a", "commit-failed.glb", "owner-a", self.db, Upload()
+                    )
+                )
+
+        put.assert_called_once()
+        intent = self.db.query(BlobUploadIntent).one()
+        self.assertEqual(intent.state, "failed")
+        self.assertEqual(intent.sha256, payload_digest)
+        self.assertEqual(self.db.query(Asset).filter_by(sha256=payload_digest).count(), 0)
+        self.assertIsNone(self.db.get(OwnerStorageUsage, "owner-a"))
+
     def test_existing_same_path_and_digest_is_idempotent(self) -> None:
         digest = "d" * 64
         self.assertTrue(self.register("owner-a", "scene-a", "same.glb", digest, 50))
