@@ -56,6 +56,12 @@ SL region-presence requests use a Redis sorted-set sliding window with an atomic
 
 Production requires PostgreSQL through the psycopg 3 driver. SQLite remains a development/test convenience and is rejected by production configuration. Alembic migrations are applied explicitly during deployment with `alembic upgrade head`; production startup does not silently mutate the schema. The initial revision is a frozen, explicit schema snapshot; future model changes must use new reviewed Alembic revisions and must never rewrite the baseline. CI verifies upgrade, downgrade-to-base, and re-upgrade on SQLite.
 
+
+## PostgreSQL connection-pool sizing
+
+The Cloud API configures a SQLAlchemy connection pool per application process. Defaults are `INREALM_DB_POOL_SIZE=5`, `INREALM_DB_MAX_OVERFLOW=5`, `INREALM_DB_POOL_TIMEOUT=30` seconds, and `INREALM_DB_POOL_RECYCLE=1800` seconds. These settings apply to PostgreSQL; SQLite retains its dialect defaults. The maximum connections attributable to API workers is approximately `worker_processes × (pool_size + max_overflow)`, plus connections used by migrations, maintenance jobs, monitoring and other services. Set the values against the database provider's connection limit and leave headroom for administration and failover. A pool timeout raises an application-side connection checkout error; it does not increase the database limit. The defaults are conservative starting values, not a production capacity claim: measure concurrent request demand and database limits under load before deployment. Each maintenance/CLI process has its own engine and pool as well.
+
+
 ## Migration inventory
 
 Migrated from `inrealm2`:
