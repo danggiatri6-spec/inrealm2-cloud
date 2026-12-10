@@ -21,7 +21,7 @@ class PreviewTicketTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.session = Session(self.engine)
         self.raw_ticket = "tkt_one_time_test_token"
-        scene = Scene(id="scene-preview", owner_id="owner-preview", title="Preview Scene")
+        scene = Scene(id="scene-preview", owner_id="owner-preview", title="Preview Scene", visibility="unlisted", status="published")
         self.session.add(scene)
         self.session.add(GatewayCredential(id="gateway-preview", owner_id="owner-preview", token_hash="g" * 64))
         self.session.flush()
@@ -126,6 +126,20 @@ class PreviewTicketTests(unittest.TestCase):
         self.assertTrue(
             self.session.query(PreviewTicket).filter_by(id="pt-preview").one().redeemed
         )
+
+    def test_private_or_unpublished_scene_cannot_redeem_existing_ticket(self) -> None:
+        scene = self.session.query(Scene).filter_by(id="scene-preview").one()
+        for field, value in (("visibility", "private"), ("status", "draft")):
+            with self.subTest(field=field):
+                scene.visibility = "unlisted"
+                scene.status = "published"
+                setattr(scene, field, value)
+                self.session.commit()
+                with self.assertRaises(HTTPException) as ctx:
+                    preview_bootstrap(self.raw_ticket, db=self.session)
+                self.assertEqual(ctx.exception.status_code, 404)
+                ticket = self.session.query(PreviewTicket).filter_by(id="pt-preview").one()
+                self.assertFalse(ticket.redeemed)
 
     def test_ticket_can_be_redeemed_only_once(self) -> None:
         result = preview_bootstrap(self.raw_ticket, db=self.session)
