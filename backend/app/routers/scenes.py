@@ -203,6 +203,11 @@ async def upload_asset(
     _validate_asset_path(asset_path)
     # Read at most one byte over the configured limit; never buffer an unbounded upload.
     data = await file.read(MAX_ASSET_BYTES + 1)
+    if len(data) > MAX_ASSET_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Asset exceeds {MAX_ASSET_BYTES} byte limit",
+        )
     # Validate metadata before writing bytes to object storage; rejected requests
     # must not create unreferenced content-addressed objects.
     media = _normalize_media_type(file.content_type)
