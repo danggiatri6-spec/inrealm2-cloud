@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..config import MAX_ASSET_BYTES
@@ -279,13 +280,35 @@ def create_revision(
             raise HTTPException(status_code=422, detail=f"Missing asset for path: {path}")
         asset_map[path] = row
 
-    next_rev = scene.current_revision + 1
+    # Claim the next revision number with compare-and-swap. Without this
+    # conditional write, two concurrent publishes can both select the same
+    # revision number and race into the unique constraint.
+    previous_rev = scene.current_revision
+    next_rev = previous_rev + 1
+    now = datetime.now(timezone.utc)
+    claimed = db.execute(
+        update(Scene)
+        .where(
+            Scene.id == scene_id,
+            Scene.owner_id == owner_id,
+            Scene.current_revision == previous_rev,
+        )
+        .values(current_revision=next_rev, updated_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Scene revision changed; reload and retry",
+        )
+
     # Stamp scene identity into manifest
     manifest = dict(body.manifest)
     scene_block = dict(manifest.get("scene") or {})
     scene_block["id"] = scene_id
     scene_block.setdefault("title", scene.title)
-    scene_block["updatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    scene_block["updatedAt"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     if "createdAt" not in scene_block:
         scene_block["createdAt"] = scene.created_at.strftime("%Y-%m-%dT%H:%M:%SZ")
     manifest["scene"] = scene_block
@@ -307,8 +330,6 @@ def create_revision(
                 media_type=asset.media_type,
             )
         )
-    scene.current_revision = next_rev
-    scene.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(rev)
     return RevisionOut(
