@@ -116,7 +116,7 @@ class ScenePackTests(unittest.TestCase):
                 "image": "assets/environment/sky.png",
             }},
         }
-        png = b"\\x89PNG\\r\\n\\x1a\\n" + b"\\x00" * 8 + struct.pack(">II", 4, 2)
+        png = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8 + struct.pack(">II", 4, 2)
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             image = root / "assets/environment/sky.png"
@@ -138,7 +138,7 @@ class ScenePackTests(unittest.TestCase):
             root = Path(temp)
             image = root / "assets/environment/sky.png"
             image.parent.mkdir(parents=True)
-            image.write_bytes(b"not-a-png" + b"\\x00" * 20)
+            image.write_bytes(b"not-a-png" + b"\x00" * 20)
             with self.assertRaises(ScenePackError):
                 export_pack(manifest, root, root / "invalid.inrealm")
 
@@ -156,7 +156,7 @@ class ScenePackTests(unittest.TestCase):
             root = Path(temp)
             image = root / "assets/environment/sky.jpg"
             image.parent.mkdir(parents=True)
-            image.write_bytes(b"\\xff\\xd8" + b"minimal-jpeg-test-payload")
+            image.write_bytes(b"\xff\xd8" + b"minimal-jpeg-test-payload")
             export_pack(manifest, root, root / "valid-jpeg.inrealm")
 
     def test_export_rejects_external_gltf_uris(self):
