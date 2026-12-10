@@ -66,6 +66,31 @@ class RegionBindingResolutionTests(unittest.TestCase):
         )
         self.assertEqual(binding.scene_id, "scene-wildcard")
 
+    def test_private_scene_cannot_issue_sl_visitor_preview_ticket(self) -> None:
+        scene = self.session.query(Scene).filter_by(id="scene-wildcard").one()
+        scene.status = "published"
+        scene.current_revision = 1
+        self.session.add(
+            SceneRevision(
+                scene_id=scene.id,
+                revision_number=1,
+                manifest_json='{"scene":{"id":"scene-wildcard"}}',
+            )
+        )
+        self.session.commit()
+        gateway = self.session.query(GatewayCredential).filter_by(id="gw-test").one()
+        body = RegionPresenceRequest(
+            region_name="Other Region",
+            region_corner="<0, 0, 0>",
+            gateway_owner_id="owner-a",
+            avatar_id="avatar-private",
+        )
+        with patch("backend.app.routers.sl.check_rate_scopes"):
+            with self.assertRaises(HTTPException) as ctx:
+                region_presence(body, gateway=gateway, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        self.assertEqual(self.session.query(PreviewTicket).count(), 0)
+
     def test_gateway_cannot_issue_presence_for_another_owners_scene(self) -> None:
         foreign_scene = Scene(
             id="scene-foreign",
