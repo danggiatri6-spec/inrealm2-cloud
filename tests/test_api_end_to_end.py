@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlparse
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend.app.database import Base, get_db
+from backend.app.main import app
+
+
+class CloudApiEndToEndTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False)
+
+        def override_get_db():
+            db = self.Session()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+        self.client.__enter__()
+
+    def tearDown(self) -> None:
+        self.client.__exit__(None, None, None)
+        app.dependency_overrides.clear()
+        self.engine.dispose()
+
+    def test_owner_to_sl_preview_flow_and_credential_revocation(self) -> None:
+        provisioning_key = "test-provisioning-key-" + "x" * 32
+        with patch("backend.app.routers.owners.PROVISIONING_KEY", provisioning_key):
+            issued = self.client.post(
+                "/api/v1/admin/owners",
+                headers={"X-InRealm-Provisioning-Key": provisioning_key},
+                json={"owner_id": "owner-e2e", "label": "integration"},
+            )
+        self.assertEqual(issued.status_code, 201, issued.text)
+        owner_key = issued.json()["api_key"]
+        owner_headers = {"X-API-Key": owner_key}
+
+        created = self.client.post(
+            "/api/v1/scenes",
+            headers=owner_headers,
+            json={"title": "E2E Scene", "visibility": "private"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        scene_id = created.json()["id"]
+
+        gateway_response = self.client.post(
+            "/api/v1/gateways",
+            headers=owner_headers,
+            json={"label": "E2E SL gateway"},
+        )
+        self.assertEqual(gateway_response.status_code, 201, gateway_response.text)
+        gateway = gateway_response.json()
+
+        binding = self.client.post(
+            "/api/v1/bindings",
+            headers=owner_headers,
+            json={
+                "gateway_id": gateway["id"],
+                "scene_id": scene_id,
+                "region_name": "E2E Region",
+                "region_corner": "<0, 0, 0>",
+                "enabled": True,
+            },
+        )
+        self.assertEqual(binding.status_code, 201, binding.text)
+
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": scene_id, "title": "E2E Scene"},
+            "content": {"models": []},
+        }
+        revision = self.client.post(
+            f"/api/v1/scenes/{scene_id}/revisions",
+            headers=owner_headers,
+            json={"manifest": manifest},
+        )
+        self.assertEqual(revision.status_code, 201, revision.text)
+
+        published = self.client.patch(
+            f"/api/v1/scenes/{scene_id}",
+            headers=owner_headers,
+            json={"status": "published"},
+        )
+        self.assertEqual(published.status_code, 200, published.text)
+
+        presence = self.client.post(
+            "/api/v1/sl/region-presence",
+            headers={"X-InRealm-Gateway": gateway["token"]},
+            json={
+                "region_name": "E2E Region",
+                "region_corner": "<0, 0, 0>",
+                "gateway_owner_id": "owner-e2e",
+                "avatar_id": "avatar-e2e",
+            },
+        )
+        self.assertEqual(presence.status_code, 200, presence.text)
+        preview_url = urlparse(presence.json()["url"])
+        ticket = preview_url.path.rstrip("/").split("/")[-1]
+        self.assertTrue(ticket)
+
+        bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
+        self.assertEqual(bootstrap.status_code, 200, bootstrap.text)
+        self.assertEqual(bootstrap.json()["scene_id"], scene_id)
+        self.assertEqual(bootstrap.json()["revision_number"], 1)
+        self.assertEqual(bootstrap.json()["manifest"]["content"]["models"], [])
+
+        replay = self.client.get(f"/api/v1/preview/{ticket}")
+        self.assertEqual(replay.status_code, 404)
+
+        credential_id = issued.json()["credential_id"]
+        with patch("backend.app.routers.owners.PROVISIONING_KEY", provisioning_key):
+            revoked = self.client.post(
+                f"/api/v1/admin/owners/{credential_id}/revoke",
+                headers={"X-InRealm-Provisioning-Key": provisioning_key},
+            )
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+        denied = self.client.get("/api/v1/scenes", headers=owner_headers)
+        self.assertEqual(denied.status_code, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()
