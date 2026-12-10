@@ -71,6 +71,12 @@ ASSET_GRANT_TTL = int(os.getenv("INREALM_ASSET_GRANT_TTL", "300"))
 REGION_PRESENCE_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_RATE", "300"))
 REGION_PRESENCE_AVATAR_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_AVATAR_RATE", "30"))
 MAX_ASSET_BYTES = 64 * 1024 * 1024
+DB_POOL_SIZE = int(os.getenv("INREALM_DB_POOL_SIZE", "5"))
+DB_MAX_OVERFLOW = int(os.getenv("INREALM_DB_MAX_OVERFLOW", "5"))
+DB_POOL_TIMEOUT = float(os.getenv("INREALM_DB_POOL_TIMEOUT", "30"))
+DB_POOL_RECYCLE = int(os.getenv("INREALM_DB_POOL_RECYCLE", "1800"))
+if DB_POOL_SIZE < 1 or DB_MAX_OVERFLOW < 0 or DB_POOL_TIMEOUT <= 0 or DB_POOL_RECYCLE < 0:
+    raise RuntimeError("Database pool settings must be positive (overflow/recycle may be zero)")
 OWNER_STORAGE_QUOTA_BYTES = int(os.getenv("INREALM_OWNER_STORAGE_QUOTA_BYTES", str(10 * 1024 * 1024 * 1024)))
 if OWNER_STORAGE_QUOTA_BYTES <= 0:
     raise RuntimeError("INREALM_OWNER_STORAGE_QUOTA_BYTES must be positive")
