@@ -38,13 +38,14 @@ class PostgreSQLPreviewTicketConcurrencyTests(unittest.TestCase):
         suffix = uuid.uuid4().hex
         scene_id = f"scene-concurrency-{suffix}"
         ticket_id = f"pt-concurrency-{suffix}"
+        gateway_id = f"gateway-concurrency-{suffix}"
         raw_ticket = f"tkt-concurrency-{suffix}"
 
         with Session(self.engine) as setup:
             setup.add(Scene(id=scene_id, owner_id="owner-concurrency", title="Concurrency test"))
             setup.flush()
             setup.add(GatewayCredential(
-                id="gateway-concurrency",
+                id=gateway_id,
                 owner_id="owner-concurrency",
                 token_hash=hash_token(f"gateway-token-{suffix}"),
                 revoked=False,
@@ -60,7 +61,7 @@ class PostgreSQLPreviewTicketConcurrencyTests(unittest.TestCase):
                 scene_id=scene_id,
                 revision_number=1,
                 avatar_id="avatar-concurrency",
-                gateway_id="gateway-concurrency",
+                gateway_id=gateway_id,
                 expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
                 redeemed=False,
             ))
@@ -113,7 +114,7 @@ class PostgreSQLPreviewTicketConcurrencyTests(unittest.TestCase):
                 ticket = cleanup.get(PreviewTicket, ticket_id)
                 if ticket is not None:
                     cleanup.delete(ticket)
-                gateway = cleanup.get(GatewayCredential, "gateway-concurrency")
+                gateway = cleanup.get(GatewayCredential, gateway_id)
                 if gateway is not None:
                     cleanup.delete(gateway)
                 revision = cleanup.query(SceneRevision).filter_by(scene_id=scene_id).one_or_none()
