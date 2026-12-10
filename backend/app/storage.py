@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
+import tempfile
 from pathlib import Path
 
 from .config import (
@@ -53,6 +55,31 @@ def _get_s3_client():
     return _s3_client
 
 
+def _put_local_bytes(path: Path, data: bytes) -> None:
+    """Publish a complete local blob atomically at its content-addressed path."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Concurrent writers for the same digest write identical bytes. A same-
+    # directory os.replace makes readers see either the old complete blob or
+    # the new complete blob, never a partially-written destination.
+    fd, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+        dir=path.parent,
+    )
+    temporary_path = Path(temporary_name)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary_path, path)
+    except BaseException:
+        try:
+            temporary_path.unlink(missing_ok=True)
+        finally:
+            raise
+
+
 def put_bytes(data: bytes) -> str:
     if len(data) > MAX_ASSET_BYTES:
         raise ValueError(f"Asset exceeds {MAX_ASSET_BYTES} byte limit")
@@ -69,8 +96,7 @@ def put_bytes(data: bytes) -> str:
 
     path = storage_path(digest)
     if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+        _put_local_bytes(path, data)
     return digest
 
 
