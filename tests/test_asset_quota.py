@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import unittest
+from unittest.mock import patch
 
 from fastapi import HTTPException
 from sqlalchemy import create_engine
@@ -73,6 +75,27 @@ class OwnerAssetQuotaTests(unittest.TestCase):
         self.db.rollback()
         self.assertIsNone(self.db.get(OwnerAssetBlob, ("owner-a", digest)))
         self.assertEqual(self.db.query(Asset).filter_by(sha256=digest).count(), 0)
+        self.assertEqual(self.db.get(OwnerStorageUsage, "owner-a").used_bytes, 90)
+
+    def test_quota_rejection_does_not_write_to_object_storage(self) -> None:
+        self.db.add(OwnerStorageUsage(owner_id="owner-a", used_bytes=90, quota_bytes=100))
+        self.db.commit()
+
+        class Upload:
+            content_type = "model/gltf-binary"
+
+            async def read(self, limit):
+                return b"x" * 20
+
+        with patch.object(scene_router.storage, "put_bytes") as put:
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(
+                    scene_router.upload_asset(
+                        "scene-a", "large.glb", "owner-a", self.db, Upload()
+                    )
+                )
+        self.assertEqual(ctx.exception.status_code, 413)
+        put.assert_not_called()
         self.assertEqual(self.db.get(OwnerStorageUsage, "owner-a").used_bytes, 90)
 
     def test_existing_same_path_and_digest_is_idempotent(self) -> None:
