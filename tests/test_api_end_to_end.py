@@ -207,6 +207,10 @@ class CloudApiEndToEndTests(unittest.TestCase):
         )
         self.assertEqual(gateway_denied.status_code, 401)
 
+        # Revocation also invalidates the already-issued asset bearer URL.
+        revoked_delivery = self.client.get(urlparse(asset_url).path)
+        self.assertEqual(revoked_delivery.status_code, 404)
+
         credential_id = issued.json()["credential_id"]
         with patch("backend.app.routers.owners.PROVISIONING_KEY", provisioning_key):
             revoked = self.client.post(
