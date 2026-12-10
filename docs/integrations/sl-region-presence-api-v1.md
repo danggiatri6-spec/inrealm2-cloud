@@ -4,7 +4,7 @@
 
 `POST /api/v1/sl/region-presence`
 
-The endpoint is called by an LSL region gateway when an avatar is first observed in the region. It returns a short-lived, visitor-scoped Scene preview URL.
+The endpoint is called by an LSL region gateway when an avatar is first observed in the region. It returns a short-lived, visitor-scoped Scene preview URL. Only `unlisted` and `public` Scenes may be handed off; `private` Scenes remain inaccessible through visitor presence even when published and bound.
 
 ## Request
 
