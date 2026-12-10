@@ -41,7 +41,7 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
     pt = _resolve_ticket(ticket, db)
     gateway = db.query(GatewayCredential).filter(
         GatewayCredential.id == pt.gateway_id, GatewayCredential.revoked.is_(False)
-    ).one_or_none()
+    ).with_for_update(read=True).one_or_none()
     if not gateway:
         raise HTTPException(status_code=404, detail="Invalid or expired ticket")
     scene = db.query(Scene).filter(Scene.id == pt.scene_id).one_or_none()
@@ -123,7 +123,7 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
         raise HTTPException(status_code=404, detail="Invalid grant")
     gateway = db.query(GatewayCredential).filter(
         GatewayCredential.id == row.gateway_id, GatewayCredential.revoked.is_(False)
-    ).one_or_none()
+    ).with_for_update(read=True).one_or_none()
     if not gateway:
         raise HTTPException(status_code=404, detail="Invalid or revoked asset grant")
     now = datetime.now(timezone.utc)
