@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from .. import storage
@@ -30,8 +31,8 @@ def _resolve_ticket(raw_ticket: str, db: Session) -> PreviewTicket:
     exp = ticket.expires_at
     if exp.tzinfo is None:
         exp = exp.replace(tzinfo=timezone.utc)
-    if exp < now:
-        raise HTTPException(status_code=404, detail="Ticket expired")
+    if exp < now or ticket.redeemed:
+        raise HTTPException(status_code=404, detail="Invalid or expired ticket")
     return ticket
 
 
@@ -56,16 +57,17 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
     assets: list[dict[str, str]] = []
     for link in links:
         raw_grant = new_opaque_id("gr_", 20)
-        grant = AssetGrant(
-            id=new_opaque_id("ag_"),
-            grant_hash=hash_token(raw_grant),
-            scene_id=pt.scene_id,
-            revision_number=pt.revision_number,
-            asset_path=link.asset_path,
-            sha256=link.sha256,
-            expires_at=datetime.now(timezone.utc) + timedelta(seconds=ASSET_GRANT_TTL),
+        db.add(
+            AssetGrant(
+                id=new_opaque_id("ag_"),
+                grant_hash=hash_token(raw_grant),
+                scene_id=pt.scene_id,
+                revision_number=pt.revision_number,
+                asset_path=link.asset_path,
+                sha256=link.sha256,
+                expires_at=datetime.now(timezone.utc) + timedelta(seconds=ASSET_GRANT_TTL),
+            )
         )
-        db.add(grant)
         assets.append(
             {
                 "path": link.asset_path,
@@ -74,11 +76,21 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
                 "media_type": link.media_type,
             }
         )
-    db.commit()
 
-    pt.redeemed = True
-    db.commit()
+    # Atomically claim the ticket. Concurrent requests can only redeem it once.
+    claimed = db.execute(
+        update(PreviewTicket)
+        .where(
+            PreviewTicket.id == pt.id,
+            PreviewTicket.redeemed.is_(False),
+        )
+        .values(redeemed=True)
+    )
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="Invalid or expired ticket")
 
+    db.commit()
     return PreviewBootstrap(
         scene_id=scene.id,
         revision_number=pt.revision_number,
