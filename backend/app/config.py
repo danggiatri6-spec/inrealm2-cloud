@@ -17,7 +17,18 @@ if not OWNER_API_KEY:
     OWNER_API_KEY = "dev-owner-key-change-me"
 
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
-PUBLIC_VIEWER_BASE_URL = os.getenv("INREALM_VIEWER_BASE_URL", PUBLIC_BASE_URL).rstrip("/")
+PUBLIC_VIEWER_BASE_URL = os.getenv(
+    "INREALM_VIEWER_BASE_URL",
+    "http://127.0.0.1:3000",
+).rstrip("/")
+
+if APP_ENV == "production":
+    if not os.getenv("INREALM_PUBLIC_BASE_URL") or not os.getenv("INREALM_VIEWER_BASE_URL"):
+        raise RuntimeError(
+            "INREALM_PUBLIC_BASE_URL and INREALM_VIEWER_BASE_URL must be explicitly set in production"
+        )
+    if not PUBLIC_BASE_URL.startswith("https://") or not PUBLIC_VIEWER_BASE_URL.startswith("https://"):
+        raise RuntimeError("Cloud API and Viewer public URLs must use HTTPS in production")
 
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
