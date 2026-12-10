@@ -20,7 +20,7 @@ class AssetGrantDeliveryTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.session = Session(self.engine)
         self.raw_grant = "gr_test_asset_delivery_token"
-        scene = Scene(id="scene-grant-a", owner_id="owner-a", title="Scene A")
+        scene = Scene(id="scene-grant-a", owner_id="owner-a", title="Scene A", visibility="unlisted", status="published")
         self.session.add(scene)
         self.session.add(GatewayCredential(id="gateway-grant", owner_id="owner-a", token_hash="g" * 64))
         self.session.flush()
@@ -146,6 +146,20 @@ class AssetGrantDeliveryTests(unittest.TestCase):
             response = deliver_asset(raw_other_grant, db=self.session)
         self.assertEqual(response.body, b"other-gateway-asset")
         get_bytes.assert_called_once_with("a" * 64)
+
+    def test_private_or_unpublished_scene_invalidates_existing_grant(self) -> None:
+        scene = self.session.query(Scene).filter_by(id="scene-grant-a").one()
+        with patch("backend.app.routers.preview.storage.get_bytes") as get_bytes:
+            for field, value in (("visibility", "private"), ("status", "draft")):
+                with self.subTest(field=field):
+                    scene.visibility = "unlisted"
+                    scene.status = "published"
+                    setattr(scene, field, value)
+                    self.session.commit()
+                    with self.assertRaises(HTTPException) as ctx:
+                        deliver_asset(self.raw_grant, db=self.session)
+                    self.assertEqual(ctx.exception.status_code, 404)
+        get_bytes.assert_not_called()
 
     def test_valid_grant_delivers_only_its_revision_asset(self) -> None:
         with patch(
