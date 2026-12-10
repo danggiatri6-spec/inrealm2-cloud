@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import unittest
 from unittest.mock import patch
+from contextlib import ExitStack
+from hashlib import sha256
 from urllib.parse import urlparse
 
 from fastapi.testclient import TestClient
@@ -80,17 +82,41 @@ class CloudApiEndToEndTests(unittest.TestCase):
         )
         self.assertEqual(binding.status_code, 201, binding.text)
 
-        manifest = {
-            "format": "inrealm-scene-pack",
-            "formatVersion": 1,
-            "scene": {"id": scene_id, "title": "E2E Scene"},
-            "content": {"models": []},
-        }
-        revision = self.client.post(
-            f"/api/v1/scenes/{scene_id}/revisions",
-            headers=owner_headers,
-            json={"manifest": manifest},
-        )
+        asset_bytes = b"e2e-glb-asset"
+        stored: dict[str, bytes] = {}
+        with ExitStack() as stack:
+            stack.enter_context(patch(
+                "backend.app.storage.put_bytes",
+                side_effect=lambda data: stored.setdefault(sha256(data).hexdigest(), data),
+            ))
+            stack.enter_context(patch(
+                "backend.app.storage.get_bytes",
+                side_effect=lambda digest: stored.get(digest),
+            ))
+            stack.enter_context(patch(
+                "backend.app.routers.preview.PUBLIC_BASE_URL",
+                "https://cloud.example.test",
+            ))
+            upload = self.client.put(
+                f"/api/v1/scenes/{scene_id}/assets/assets/models/cube.glb",
+                headers=owner_headers,
+                files={"file": ("cube.glb", asset_bytes, "model/gltf-binary")},
+            )
+            self.assertEqual(upload.status_code, 200, upload.text)
+            digest = sha256(asset_bytes).hexdigest()
+            self.assertEqual(upload.json()["sha256"], digest)
+
+            manifest = {
+                "format": "inrealm-scene-pack",
+                "formatVersion": 1,
+                "scene": {"id": scene_id, "title": "E2E Scene"},
+                "content": {"models": [{"id": "cube", "asset": "assets/models/cube.glb"}]},
+            }
+            revision = self.client.post(
+                f"/api/v1/scenes/{scene_id}/revisions",
+                headers=owner_headers,
+                json={"manifest": manifest},
+            )
         self.assertEqual(revision.status_code, 201, revision.text)
 
         published = self.client.patch(
@@ -115,14 +141,32 @@ class CloudApiEndToEndTests(unittest.TestCase):
         ticket = preview_url.path.rstrip("/").split("/")[-1]
         self.assertTrue(ticket)
 
-        bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
-        self.assertEqual(bootstrap.status_code, 200, bootstrap.text)
-        self.assertEqual(bootstrap.json()["scene_id"], scene_id)
-        self.assertEqual(bootstrap.json()["revision_number"], 1)
-        self.assertEqual(bootstrap.json()["manifest"]["content"]["models"], [])
+        with ExitStack() as stack:
+            stack.enter_context(patch(
+                "backend.app.storage.get_bytes",
+                side_effect=lambda digest: stored.get(digest),
+            ))
+            stack.enter_context(patch(
+                "backend.app.routers.preview.PUBLIC_BASE_URL",
+                "https://cloud.example.test",
+            ))
+            bootstrap = self.client.get(f"/api/v1/preview/{ticket}")
+            self.assertEqual(bootstrap.status_code, 200, bootstrap.text)
+            self.assertEqual(bootstrap.json()["scene_id"], scene_id)
+            self.assertEqual(bootstrap.json()["revision_number"], 1)
+            self.assertEqual(
+                bootstrap.json()["manifest"]["content"]["models"][0]["asset"],
+                "assets/models/cube.glb",
+            )
+            asset_url = bootstrap.json()["assets"][0]["url"]
+            self.assertTrue(asset_url.startswith("https://cloud.example.test/api/v1/delivery/assets/"))
+            delivery = self.client.get(urlparse(asset_url).path)
+            self.assertEqual(delivery.status_code, 200, delivery.text)
+            self.assertEqual(delivery.content, asset_bytes)
+            self.assertEqual(delivery.headers["x-asset-sha256"], digest)
 
-        replay = self.client.get(f"/api/v1/preview/{ticket}")
-        self.assertEqual(replay.status_code, 404)
+            replay = self.client.get(f"/api/v1/preview/{ticket}")
+            self.assertEqual(replay.status_code, 404)
 
         credential_id = issued.json()["credential_id"]
         with patch("backend.app.routers.owners.PROVISIONING_KEY", provisioning_key):
