@@ -18,6 +18,7 @@ from .database import engine, init_db
 from .routers import gateways, owners, preview, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
 from .services.rate_limit import _get_redis
+from .services.digest_lock import DigestLockUnavailable
 
 app = FastAPI(title="InRealm2 Cloud API", version="1.0.0")
 
@@ -54,6 +55,20 @@ async def unhandled(request: Request, exc: Exception):
         status_code=500,
         content=ErrorEnvelope(
             error=ErrorBody(code="internal_error", message="Temporary server failure")
+        ).model_dump(),
+    )
+
+
+@app.exception_handler(DigestLockUnavailable)
+async def digest_lock_unavailable(request: Request, exc: DigestLockUnavailable):
+    return JSONResponse(
+        status_code=503,
+        headers={"Retry-After": "1"},
+        content=ErrorEnvelope(
+            error=ErrorBody(
+                code="digest_lock_unavailable",
+                message="Asset is busy; retry the request shortly",
+            )
         ).model_dump(),
     )
 
