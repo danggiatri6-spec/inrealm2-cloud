@@ -57,7 +57,7 @@ class CloudApiEndToEndTests(unittest.TestCase):
         created = self.client.post(
             "/api/v1/scenes",
             headers=owner_headers,
-            json={"title": "E2E Scene", "visibility": "private"},
+            json={"title": "E2E Scene", "visibility": "public"},
         )
         self.assertEqual(created.status_code, 201, created.text)
         scene_id = created.json()["id"]
