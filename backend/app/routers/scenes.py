@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -16,6 +17,21 @@ from ..security import new_opaque_id, require_owner
 from .. import storage
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
+
+_MEDIA_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9!#router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
+
+
+def _validate_asset_path^_.+-]{0,62}/[a-z0-9][a-z0-9!#router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
+
+
+def _validate_asset_path^_.+-]{0,62}$")
+
+
+def _normalize_media_type(content_type: str | None) -> str:
+    media = (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+    if len(media) > 128 or not _MEDIA_TYPE_RE.fullmatch(media):
+        raise HTTPException(status_code=400, detail="Invalid asset media type")
+    return media
 
 
 def _validate_asset_path(asset_path: str) -> None:
@@ -191,13 +207,13 @@ async def upload_asset(
     _validate_asset_path(asset_path)
     # Read at most one byte over the configured limit; never buffer an unbounded upload.
     data = await file.read(MAX_ASSET_BYTES + 1)
+    # Validate metadata before writing bytes to object storage; rejected requests
+    # must not create unreferenced content-addressed objects.
+    media = _normalize_media_type(file.content_type)
     try:
         digest = storage.put_bytes(data)
     except ValueError as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
-    media = (file.content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
-    if len(media) > 128 or "/" not in media or any(char.isspace() for char in media):
-        raise HTTPException(status_code=400, detail="Invalid asset media type")
     existing = (
         db.query(Asset)
         .filter(Asset.scene_id == scene_id, Asset.asset_path == asset_path, Asset.sha256 == digest)
