@@ -25,7 +25,9 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |
 | `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |
 | `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
-| `INREALM_OWNER_STORAGE_QUOTA_BYTES` | Per-owner logical storage quota in bytes; defaults to 10 GiB. Existing usage is backfilled by Alembic. |\n| `INREALM_PREVIEW_TICKET_TTL` | Preview ticket lifetime in seconds; defaults to 300. Tickets are single-use. |\n| `INREALM_ASSET_GRANT_TTL` | Asset download grant lifetime in seconds; defaults to 300. Grants are short-lived bearer URLs and remain reusable until expiry.
+| `INREALM_OWNER_STORAGE_QUOTA_BYTES` | Per-owner logical storage quota in bytes; defaults to 10 GiB. Existing usage is backfilled by Alembic. |
+| `INREALM_PREVIEW_TICKET_TTL` | Preview ticket lifetime in seconds; defaults to 300. Tickets are single-use. |
+| `INREALM_ASSET_GRANT_TTL` | Asset download grant lifetime in seconds; defaults to 300. Grants are short-lived bearer URLs and remain reusable until expiry.
 
 Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL with sslmode=require or stronger, Redis over rediss://, a private S3-compatible object bucket (HTTPS endpoint when custom), backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
 
