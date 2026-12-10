@@ -80,7 +80,11 @@ def get_bytes(sha256: str) -> bytes | None:
 
         try:
             response = _get_s3_client().get_object(Bucket=S3_BUCKET, Key=storage_key(sha256))
-            return response["Body"].read()
+            body = response["Body"]
+            try:
+                return body.read()
+            finally:
+                body.close()
         except ClientError as exc:
             code = str(exc.response.get("Error", {}).get("Code", ""))
             if code in {"NoSuchKey", "404", "NotFound"}:
