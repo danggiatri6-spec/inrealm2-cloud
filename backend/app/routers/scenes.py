@@ -206,10 +206,10 @@ async def upload_asset(
     # Validate metadata before writing bytes to object storage; rejected requests
     # must not create unreferenced content-addressed objects.
     media = _normalize_media_type(file.content_type)
-    try:
-        digest = storage.put_bytes(data)
-    except ValueError as exc:
-        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    # Compute the content address first, then reserve/register quota inside
+    # the database transaction before writing the object. This prevents a
+    # quota-rejected upload from creating an unbilled storage object.
+    digest = storage.sha256_bytes(data)
     try:
         register_asset(
             db,
@@ -220,7 +220,13 @@ async def upload_asset(
             size_bytes=len(data),
             media_type=media,
         )
+        storage.put_bytes(data)
         db.commit()
+    except ValueError as exc:
+        db.rollback()
+        if "exceeds" in str(exc).lower():
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
+        raise
     except Exception:
         db.rollback()
         raise
