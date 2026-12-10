@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
-from backend.app.models import AssetGrant, RevisionAsset, Scene, SceneRevision
+from backend.app.models import AssetGrant, GatewayCredential, RevisionAsset, Scene, SceneRevision
 from backend.app.routers.preview import deliver_asset
 from backend.app.security import hash_token
 
@@ -22,6 +22,7 @@ class AssetGrantDeliveryTests(unittest.TestCase):
         self.raw_grant = "gr_test_asset_delivery_token"
         scene = Scene(id="scene-grant-a", owner_id="owner-a", title="Scene A")
         self.session.add(scene)
+        self.session.add(GatewayCredential(id="gateway-grant", owner_id="owner-a", token_hash="g" * 64))
         self.session.flush()
         revision = SceneRevision(
             scene_id=scene.id,
@@ -47,6 +48,7 @@ class AssetGrantDeliveryTests(unittest.TestCase):
                 revision_number=1,
                 asset_path="models/a.glb",
                 sha256="a" * 64,
+                gateway_id="gateway-grant",
                 expires_at=datetime.now(timezone.utc) + timedelta(minutes=5),
             )
         )
@@ -99,6 +101,17 @@ class AssetGrantDeliveryTests(unittest.TestCase):
                     with self.assertRaises(HTTPException) as ctx:
                         deliver_asset(self.raw_grant, db=self.session)
                     self.assertEqual(ctx.exception.status_code, 404)
+        get_bytes.assert_not_called()
+
+    def test_revoked_gateway_invalidates_existing_asset_grant(self) -> None:
+        gateway = self.session.query(GatewayCredential).filter_by(id="gateway-grant").one()
+        gateway.revoked = True
+        self.session.commit()
+
+        with patch("backend.app.routers.preview.storage.get_bytes") as get_bytes:
+            with self.assertRaises(HTTPException) as ctx:
+                deliver_asset(self.raw_grant, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
         get_bytes.assert_not_called()
 
     def test_valid_grant_delivers_only_its_revision_asset(self) -> None:
