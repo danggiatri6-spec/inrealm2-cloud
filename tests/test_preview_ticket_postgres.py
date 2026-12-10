@@ -42,7 +42,7 @@ class PostgreSQLPreviewTicketConcurrencyTests(unittest.TestCase):
         raw_ticket = f"tkt-concurrency-{suffix}"
 
         with Session(self.engine) as setup:
-            setup.add(Scene(id=scene_id, owner_id="owner-concurrency", title="Concurrency test"))
+            setup.add(Scene(id=scene_id, owner_id="owner-concurrency", title="Concurrency test", visibility="unlisted", status="published"))
             setup.flush()
             setup.add(GatewayCredential(
                 id=gateway_id,
