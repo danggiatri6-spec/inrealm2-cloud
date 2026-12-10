@@ -92,3 +92,8 @@ This is a source migration baseline, not a production release. The following req
 - [ ] Security audit closes the known limitations above or explicitly accepts documented residual risk.
 - [ ] Cloud migration is merged and tagged; a rollback point exists.
 - [ ] Only then remove migrated backend implementation from `inrealm2`, preserving public contracts, schemas, Viewer and client-facing examples.
+
+
+## Presence rate-limit scopes
+
+SL region-presence requests are checked against two independent sliding-window scopes in one Redis Lua operation: a gateway-wide ceiling (`INREALM_PRESENCE_RATE`, default 300/minute) and a per-avatar ceiling within that gateway (`INREALM_PRESENCE_AVATAR_RATE`, default 30/minute). The avatar identifier is SHA-256 hashed before it is used in the Redis key. Both scopes are checked before either counter is incremented; a rejected request does not consume the other scope's quota. The gateway ceiling remains the hard aggregate cap. Tune both values from measured traffic and load tests before production.
