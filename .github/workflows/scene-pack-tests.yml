@@ -49,7 +49,10 @@ jobs:
           INREALM_ENV: test
           INREALM_DATABASE_URL: sqlite:///${{ runner.temp }}/inrealm2-migration-test.db
           INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
-        run: python -m alembic upgrade head
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade base
+          python -m alembic upgrade head
       - name: Run PostgreSQL preview-ticket concurrency test
         env:
           PYTHONPATH: ${{ github.workspace }}
