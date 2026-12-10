@@ -106,6 +106,59 @@ class ScenePackTests(unittest.TestCase):
             import_pack(archive, destination)
             self.assertTrue((destination / "assets/models/chair.glb").is_file())
 
+    def test_export_accepts_valid_png_environment_signature_and_2_to_1_size(self):
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": "scene_env", "title": "Environment"},
+            "content": {"environment": {
+                "type": "equirectangular",
+                "image": "assets/environment/sky.png",
+            }},
+        }
+        png = b"\\x89PNG\\r\\n\\x1a\\n" + b"\\x00" * 8 + struct.pack(">II", 4, 2)
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image = root / "assets/environment/sky.png"
+            image.parent.mkdir(parents=True)
+            image.write_bytes(png)
+            export_pack(manifest, root, root / "valid.inrealm")
+
+    def test_export_rejects_invalid_png_signature(self):
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": "scene_env", "title": "Environment"},
+            "content": {"environment": {
+                "type": "equirectangular",
+                "image": "assets/environment/sky.png",
+            }},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image = root / "assets/environment/sky.png"
+            image.parent.mkdir(parents=True)
+            image.write_bytes(b"not-a-png" + b"\\x00" * 20)
+            with self.assertRaises(ScenePackError):
+                export_pack(manifest, root, root / "invalid.inrealm")
+
+    def test_export_accepts_valid_jpeg_environment_signature(self):
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": "scene_env", "title": "Environment"},
+            "content": {"environment": {
+                "type": "equirectangular",
+                "image": "assets/environment/sky.jpg",
+            }},
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            image = root / "assets/environment/sky.jpg"
+            image.parent.mkdir(parents=True)
+            image.write_bytes(b"\\xff\\xd8" + b"minimal-jpeg-test-payload")
+            export_pack(manifest, root, root / "valid-jpeg.inrealm")
+
     def test_export_rejects_external_gltf_uris(self):
         manifest = sample_manifest()
         manifest["content"]["models"][0]["asset"] = "assets/models/chair.gltf"
