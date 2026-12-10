@@ -18,13 +18,7 @@ from .. import storage
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
 
-_MEDIA_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9!#router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
-
-
-def _validate_asset_path^_.+-]{0,62}/[a-z0-9][a-z0-9!#router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
-
-
-def _validate_asset_path^_.+-]{0,62}$")
+_MEDIA_TYPE_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}$")
 
 
 def _normalize_media_type(content_type: str | None) -> str:
