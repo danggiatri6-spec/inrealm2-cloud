@@ -137,5 +137,6 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
             "Cache-Control": "private, max-age=60",
             "X-Asset-Path": row.asset_path,
             "X-Asset-SHA256": row.sha256,
+            "X-Content-Type-Options": "nosniff",
         },
     )
