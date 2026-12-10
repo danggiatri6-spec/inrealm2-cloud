@@ -24,7 +24,7 @@ Body:
 }
 ```
 
-The gateway token identifies the configured gateway. The region name and region corner select the matching enabled Region Binding; they are routing selectors, not authentication. Exact region bindings take precedence over intentionally blank wildcard fields. Numeric vector formatting is normalized so LSL values such as `<256.000000, 512.000000, 0.000000>` match equivalent values entered without trailing zeroes. The avatar UUID is an external SL identifier and must not be treated as proof that the visitor owns an InRealm account. The gateway_owner_id is currently informational and is not an authorization factor.
+The gateway token identifies the configured gateway. The region name and region corner select the matching enabled Region Binding; they are routing selectors, not authentication. Exact region bindings take precedence over intentionally blank wildcard fields. Numeric vector formatting is normalized so LSL values such as `<256.000000, 512.000000, 0.000000>` match equivalent values entered without trailing zeroes. The avatar UUID is an external SL identifier and must not be treated as proof that the visitor owns an InRealm account. The backend stores only its SHA-256 digest in the short-lived preview-ticket row; the raw UUID is returned to the LSL gateway only for its viewer prompt and is not retained in the database. The gateway_owner_id is currently informational and is not an authorization factor.
 
 ## Success response
 
