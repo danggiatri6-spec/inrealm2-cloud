@@ -257,7 +257,11 @@ def create_revision(
 
     # Validate manifest with the shared Scene Pack library when available
     try:
-        from packages.scene_pack.inrealm_scene_pack import validate_manifest
+        from packages.scene_pack.inrealm_scene_pack import (
+            ScenePackError,
+            validate_asset_bytes,
+            validate_manifest,
+        )
 
         refs = validate_manifest(body.manifest)
     except ImportError:
@@ -288,6 +292,20 @@ def create_revision(
         )
         if not row or not storage.exists(row.sha256):
             raise HTTPException(status_code=422, detail=f"Missing asset for path: {path}")
+        # Scene Pack rules also apply to direct Cloud API uploads. Validate
+        # glTF/GLB payloads at publish time so external buffer/image URIs
+        # cannot bypass the self-contained asset policy.
+        if path.startswith("assets/models/") and path.lower().endswith((".gltf", ".glb")):
+            asset_data = storage.get_bytes(row.sha256)
+            if asset_data is None:
+                raise HTTPException(status_code=422, detail=f"Missing model bytes for path: {path}")
+            try:
+                validate_asset_bytes(path, asset_data)
+            except ScenePackError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid model asset {path}: {exc}",
+                ) from exc
         asset_map[path] = row
 
     # Claim the next revision number with compare-and-swap. Without this
