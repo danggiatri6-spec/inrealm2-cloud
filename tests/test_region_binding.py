@@ -105,6 +105,21 @@ class RegionBindingResolutionTests(unittest.TestCase):
         self.assertEqual(getattr(ctx.exception, "status_code", None), 404)
         self.assertEqual(self.session.query(PreviewTicket).count(), 0)
 
+    def test_presence_rate_limit_is_scoped_to_gateway_not_client_supplied_avatar(self) -> None:
+        with patch("backend.app.routers.sl.check_rate") as rate_check:
+            with self.assertRaises(HTTPException):
+                region_presence(
+                    RegionPresenceRequest(
+                        region_name="Home Region",
+                        region_corner="<256, 512, 0>",
+                        gateway_owner_id="owner-a",
+                        avatar_id="attacker-controlled-avatar",
+                    ),
+                    gateway=self.session.query(GatewayCredential).filter_by(id="gw-test").one(),
+                    db=self.session,
+                )
+        rate_check.assert_called_once_with("presence:gw-test")
+
     def test_named_binding_does_not_match_a_different_region(self) -> None:
         wildcard = (
             self.session.query(RegionBinding)
