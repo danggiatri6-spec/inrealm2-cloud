@@ -10,6 +10,7 @@ from packages.scene_pack.inrealm_scene_pack import (
     duplicate_manifest,
     export_pack,
     import_pack,
+    validate_asset_bytes,
     validate_manifest,
 )
 
@@ -158,6 +159,35 @@ class ScenePackTests(unittest.TestCase):
             image.parent.mkdir(parents=True)
             image.write_bytes(b"\xff\xd8" + b"minimal-jpeg-test-payload")
             export_pack(manifest, root, root / "valid-jpeg.inrealm")
+
+    def test_rejects_glb_with_non_json_first_chunk(self):
+        json_chunk = json.dumps({"asset": {"version": "2.0"}}).encode("utf-8")
+        json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
+        bin_chunk = b"\\x00" * 4
+        chunks = (
+            struct.pack("<II", len(bin_chunk), 0x004E4942) + bin_chunk
+            + struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk
+        )
+        data = b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
+        with self.assertRaises(ScenePackError):
+            validate_asset_bytes("assets/models/bad.glb", data)
+
+    def test_rejects_glb_with_duplicate_json_chunks(self):
+        json_chunk = json.dumps({"asset": {"version": "2.0"}}).encode("utf-8")
+        json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
+        one = struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk
+        chunks = one + one
+        data = b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
+        with self.assertRaises(ScenePackError):
+            validate_asset_bytes("assets/models/duplicate.glb", data)
+
+    def test_rejects_glb_with_trailing_partial_chunk(self):
+        json_chunk = json.dumps({"asset": {"version": "2.0"}}).encode("utf-8")
+        json_chunk += b" " * ((4 - len(json_chunk) % 4) % 4)
+        chunks = struct.pack("<II", len(json_chunk), 0x4E4F534A) + json_chunk + b"\\x00" * 4
+        data = b"glTF" + struct.pack("<II", 2, 12 + len(chunks)) + chunks
+        with self.assertRaises(ScenePackError):
+            validate_asset_bytes("assets/models/trailing.glb", data)
 
     def test_export_rejects_external_gltf_uris(self):
         manifest = sample_manifest()
