@@ -9,14 +9,16 @@ DATA_DIR = Path(os.getenv("INREALM_DATA_DIR", ROOT / "data"))
 STORAGE_DIR = DATA_DIR / "storage"
 DB_PATH = DATA_DIR / "inrealm2.db"
 
-# Local development fallback only. Production deployments must set a strong secret.
-OWNER_API_KEY = os.getenv("INREALM_OWNER_API_KEY", "dev-owner-key-change-me")
+APP_ENV = os.getenv("INREALM_ENV", "development").strip().lower()
+OWNER_API_KEY = os.getenv("INREALM_OWNER_API_KEY")
+if not OWNER_API_KEY:
+    if APP_ENV == "production":
+        raise RuntimeError("INREALM_OWNER_API_KEY must be set in production")
+    OWNER_API_KEY = "dev-owner-key-change-me"
 
-# Public origins: API base for generated asset URLs, and separate viewer base for handoff.
 PUBLIC_BASE_URL = os.getenv("INREALM_PUBLIC_BASE_URL", "http://127.0.0.1:8000").rstrip("/")
 PUBLIC_VIEWER_BASE_URL = os.getenv("INREALM_VIEWER_BASE_URL", PUBLIC_BASE_URL).rstrip("/")
 
-# Explicit origins are required when credentials are enabled; never combine wildcard CORS with credentials.
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
