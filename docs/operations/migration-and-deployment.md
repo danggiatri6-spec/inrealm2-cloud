@@ -19,9 +19,9 @@ The Cloud service is an API service only. It does not package or serve the Web V
 | `INREALM_REDIS_URL` | Redis connection URL for shared sliding-window rate limiting. Required in production. |
 | `INREALM_DATABASE_URL` | PostgreSQL connection URL using `postgresql+psycopg://`. Required in production. |
 | `INREALM_ENV` | Set to `production` for deployed environments; defaults to `development`. |
-| `INREALM_DATA_DIR` | Writable persistent data directory for local SQLite and content-addressed storage. |
+| `INREALM_DATA_DIR` | Writable persistent data directory for local development storage. |\n| `INREALM_STORAGE_BACKEND` | Set to `s3` in production; local filesystem is development/test only. |\n| `INREALM_S3_BUCKET` | Private object-storage bucket name; required in production. |\n| `INREALM_S3_REGION` | Object-storage region; defaults to `us-east-1`. |\n| `INREALM_S3_ENDPOINT_URL` | Optional S3-compatible endpoint for non-AWS providers. |\n| `INREALM_S3_PREFIX` | Optional object key prefix; defaults to `inrealm2/assets`. |
 
-Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL, Redis with network access restricted to Cloud services, persistent object storage, backups, and explicit CORS origins. Never commit production credentials or customer data.
+Production deployments must use HTTPS for both public origins, a strong unique provisioning key, PostgreSQL, Redis with network access restricted to Cloud services, a private S3-compatible object bucket, backups, and explicit HTTPS CORS origins. Never commit production credentials or customer data.
 
 ## Owner credential model
 
@@ -62,7 +62,7 @@ This is a source migration baseline, not a production release. The following req
 1. Owner credentials now resolve to separate owner identities, but there is not yet an end-user login, email verification, OAuth/OIDC integration, or self-service credential rotation flow. Owner provisioning remains an operator action.
 2. PostgreSQL support and an initial Alembic baseline are present, but a managed database, backup/restore drills, connection-pool sizing, migration rollback strategy and concurrent-write tests remain open.
 3. Redis-backed rate limiting is implemented, but Redis deployment, TLS/auth configuration, availability and load tests must be completed before production.
-4. Asset storage is still local filesystem storage. Production requires a durable private object-storage backend with lifecycle and backup policies.
+4. A private S3-compatible object-storage backend is implemented and required by production configuration, but bucket policy, IAM role/credential provisioning, lifecycle, replication and backup/restore drills remain deployment tasks.
 5. Preview-ticket single-use redemption now uses an atomic database update, but visitor/gateway/region scope, race behavior and replay rejection still need automated integration tests.
 6. Upload handling, MIME validation, storage quotas, and full threat-model tests need a production audit.
 7. CORS and URL origins must be configured for the actual deployed Viewer/API domains.
@@ -77,7 +77,7 @@ This is a source migration baseline, not a production release. The following req
 - [ ] Redis-backed rate-limit tests pass and production Redis connectivity/load tests are completed.
 - [ ] Viewer uses configured HTTPS Cloud API base URL; no dependency on local FastAPI or same-origin relative API paths remains.
 - [ ] LSL gateway uses the deployed HTTPS endpoint and a unique revocable gateway token.
-- [ ] Durable object storage and backup/restore are verified.
+- [ ] Private object storage access policy, IAM credentials, lifecycle and backup/restore are verified.
 - [ ] Security audit closes the known limitations above or explicitly accepts documented residual risk.
 - [ ] Cloud migration is merged and tagged; a rollback point exists.
 - [ ] Only then remove migrated backend implementation from `inrealm2`, preserving public contracts, schemas, Viewer and client-facing examples.
