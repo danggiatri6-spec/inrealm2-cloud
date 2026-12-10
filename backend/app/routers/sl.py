@@ -16,6 +16,48 @@ from ..services.rate_limit import check_rate
 router = APIRouter(prefix="/api/v1/sl", tags=["secondlife"])
 
 
+def _normalize_region_corner(value: str) -> tuple[float, float, float] | str:
+    raw = value.strip()
+    if not raw:
+        return ""
+    try:
+        parts = raw.strip("<>").split(",")
+        if len(parts) != 3:
+            return raw.casefold()
+        return tuple(round(float(part.strip()), 3) for part in parts)
+    except ValueError:
+        return raw.casefold()
+
+
+def _select_region_binding(
+    db: Session,
+    gateway_id: str,
+    region_name: str,
+    region_corner: str,
+) -> RegionBinding | None:
+    candidates = (
+        db.query(RegionBinding)
+        .filter(
+            RegionBinding.gateway_id == gateway_id,
+            RegionBinding.enabled.is_(True),
+        )
+        .order_by(RegionBinding.id.desc())
+        .all()
+    )
+    requested_corner = _normalize_region_corner(region_corner)
+    matches: list[tuple[int, int, RegionBinding]] = []
+    for candidate in candidates:
+        if candidate.region_name and candidate.region_name.casefold() != region_name.casefold():
+            continue
+        if candidate.region_corner and _normalize_region_corner(candidate.region_corner) != requested_corner:
+            continue
+        specificity = int(bool(candidate.region_name)) + int(bool(candidate.region_corner))
+        matches.append((specificity, candidate.id, candidate))
+    if not matches:
+        return None
+    return max(matches, key=lambda item: (item[0], item[1]))[2]
+
+
 @router.post("/region-presence", response_model=RegionPresenceResponse)
 def region_presence(
     body: RegionPresenceRequest,
@@ -24,14 +66,11 @@ def region_presence(
 ) -> RegionPresenceResponse:
     check_rate(f"presence:{gateway.id}:{body.avatar_id}")
 
-    binding = (
-        db.query(RegionBinding)
-        .filter(
-            RegionBinding.gateway_id == gateway.id,
-            RegionBinding.enabled.is_(True),
-        )
-        .order_by(RegionBinding.id.desc())
-        .first()
+    binding = _select_region_binding(
+        db,
+        gateway.id,
+        body.region_name,
+        body.region_corner,
     )
     if not binding:
         raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
