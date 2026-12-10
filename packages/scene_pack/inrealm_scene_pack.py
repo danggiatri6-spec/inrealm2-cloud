@@ -167,7 +167,7 @@ def _validate_gltf_document(document: Any, path: str) -> None:
                     raise ScenePackError(f"glTF external URI is not allowed in v1; embed resources as data URIs or use GLB: {path}")
 
 
-def _validate_asset_bytes(path: str, data: bytes) -> None:
+def validate_asset_bytes(path: str, data: bytes) -> None:
     suffix = Path(path).suffix.lower()
     if path.startswith("assets/environment/"):
         if suffix == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -231,7 +231,7 @@ def export_pack(manifest: dict[str, Any], asset_root: str | Path, output_path: s
         data = candidate.read_bytes()
         if len(data) > MAX_FILE_BYTES:
             raise ScenePackError(f"asset exceeds per-file limit: {name}")
-        _validate_asset_bytes(name, data)
+        validate_asset_bytes(name, data)
         payloads[name] = data
     manifest_data = _manifest_bytes(manifest)
     if len(manifest_data) > MAX_MANIFEST_BYTES:
@@ -312,7 +312,7 @@ def import_pack(pack_path: str | Path, destination: str | Path) -> dict[str, Any
         payloads: dict[str, bytes] = {}
         for name in sorted(refs):
             data = archive.read(name)
-            _validate_asset_bytes(name, data)
+            validate_asset_bytes(name, data)
             target = (destination / Path(*PurePosixPath(name).parts)).resolve()
             if destination not in target.parents:
                 raise ScenePackError(f"archive path escapes destination: {name}")
