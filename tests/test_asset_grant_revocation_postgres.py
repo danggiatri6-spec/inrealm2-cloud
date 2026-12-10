@@ -44,7 +44,14 @@ class PostgreSQLGatewayRevocationTests(unittest.TestCase):
 
         try:
             with Session(self.engine) as setup:
-                setup.add(Scene(id=scene_id, owner_id="owner-revoke", title="Revocation test"))
+                setup.add(Scene(
+                    id=scene_id,
+                    owner_id="owner-revoke",
+                    title="Revocation test",
+                    visibility="unlisted",
+                    status="published",
+                    current_revision=revision_number,
+                ))
                 setup.add(GatewayCredential(
                     id=gateway_id,
                     owner_id="owner-revoke",
