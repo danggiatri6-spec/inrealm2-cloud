@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
-from backend.app.models import Asset, OwnerAssetBlob, OwnerStorageUsage, Scene
+from backend.app.models import Asset, BlobUploadIntent, OwnerAssetBlob, OwnerStorageUsage, Scene
 from backend.app.routers import scenes as scene_router
 from backend.app.services import asset_quota
 
@@ -97,6 +97,9 @@ class OwnerAssetQuotaTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 413)
         put.assert_not_called()
         self.assertEqual(self.db.get(OwnerStorageUsage, "owner-a").used_bytes, 90)
+        intents = self.db.query(BlobUploadIntent).all()
+        self.assertEqual(len(intents), 1)
+        self.assertEqual(intents[0].state, "failed")
 
     def test_existing_same_path_and_digest_is_idempotent(self) -> None:
         digest = "d" * 64
