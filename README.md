@@ -43,6 +43,10 @@ The shared `dev-owner-key-change-me` key is a development-only compatibility sho
 - `INREALM_PROVISIONING_KEY`: privileged key used only to issue/revoke owner API credentials; required in production.
 - `INREALM_REDIS_URL`: Redis connection URL for distributed rate limiting; required in production.
 - `INREALM_DATABASE_URL`: PostgreSQL URL using `postgresql+psycopg://`; required in production.
+- `INREALM_STORAGE_BACKEND=s3`: selects private S3-compatible storage; required in production.
+- `INREALM_S3_BUCKET`: private asset bucket; required in production.
+- `INREALM_S3_REGION`: object-storage region (defaults to `us-east-1`).
+- `INREALM_S3_ENDPOINT_URL`: optional custom S3-compatible endpoint.
 - `INREALM_ENV=production`: enables production configuration checks.
 - `INREALM_DATA_DIR`: persistent data directory.
 
@@ -56,6 +60,6 @@ Send `POST /api/v1/admin/owners` with header `X-InRealm-Provisioning-Key` and JS
 
 The response contains a random `api_key` shown once. Store it securely. The database stores only its SHA-256 hash. Revoke it with `POST /api/v1/admin/owners/{credential_id}/revoke` using the provisioning header.
 
-Never expose the provisioning key to the Viewer or browser. Never commit it to source control.
+Never expose the provisioning key to the Viewer or browser. Never commit it to source control. Production schema changes must be applied with `alembic upgrade head` before deploying the application version. Production uses PostgreSQL, Redis and private S3-compatible object storage; local SQLite/filesystem storage is for development and tests only.
 
 See [Cloud Migration and Deployment Boundary](docs/operations/migration-and-deployment.md) for migration scope, deployment boundary, known limitations and deletion acceptance gates.
