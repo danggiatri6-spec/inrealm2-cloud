@@ -9,11 +9,21 @@ from contextlib import ExitStack, contextmanager
 from typing import Iterator
 
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError, TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.engine import Engine
 
 from ..database import engine as default_engine
 
 LOCK_TIMEOUT = "5s"
+
+
+class DigestLockUnavailable(RuntimeError):
+    """The shared digest lock could not be acquired within the bounded wait."""
+
+
+def _sqlstate(exc: BaseException) -> str | None:
+    original = getattr(exc, "orig", exc)
+    return getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
 
 
 @contextmanager
@@ -36,9 +46,13 @@ def digest_lock(
         yield
         return
 
-    connection = db_engine.connect().execution_options(
-        isolation_level="AUTOCOMMIT"
-    )
+    try:
+        connection = db_engine.connect().execution_options(
+            isolation_level="AUTOCOMMIT"
+        )
+    except SQLAlchemyTimeoutError as exc:
+        raise DigestLockUnavailable("Timed out waiting for a database connection for digest lock") from exc
+
     try:
         connection.execute(
             text("SELECT set_config('lock_timeout', :timeout, false)"),
@@ -55,6 +69,8 @@ def digest_lock(
             connection.invalidate()
         finally:
             connection.close()
+        if isinstance(exc, SQLAlchemyTimeoutError) or _sqlstate(exc) == "55P03":
+            raise DigestLockUnavailable("Timed out waiting for the digest lock") from exc
         raise
 
     try:
