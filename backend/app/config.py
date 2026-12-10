@@ -11,6 +11,9 @@ DB_PATH = DATA_DIR / "inrealm2.db"
 
 APP_ENV = os.getenv("INREALM_ENV", "development").strip().lower()
 OWNER_API_KEY = os.getenv("INREALM_OWNER_API_KEY")
+if APP_ENV != "production" and not OWNER_API_KEY:
+    OWNER_API_KEY = "dev-owner-key-change-me"
+
 PROVISIONING_KEY = os.getenv("INREALM_PROVISIONING_KEY")
 if APP_ENV == "production" and not PROVISIONING_KEY:
     raise RuntimeError("INREALM_PROVISIONING_KEY must be set in production")
