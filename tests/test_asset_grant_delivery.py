@@ -81,6 +81,26 @@ class AssetGrantDeliveryTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         get_bytes.assert_not_called()
 
+    def test_grant_scope_must_match_revision_path_and_digest(self) -> None:
+        row = self.session.query(AssetGrant).filter_by(id="ag-test").one()
+        mismatches = (
+            ("revision_number", 2),
+            ("asset_path", "models/other.glb"),
+            ("sha256", "b" * 64),
+        )
+        with patch(
+            "backend.app.routers.preview.storage.get_bytes",
+            return_value=b"data",
+        ) as get_bytes:
+            for field, value in mismatches:
+                with self.subTest(field=field):
+                    setattr(row, field, value)
+                    self.session.commit()
+                    with self.assertRaises(HTTPException) as ctx:
+                        deliver_asset(self.raw_grant, db=self.session)
+                    self.assertEqual(ctx.exception.status_code, 404)
+        get_bytes.assert_not_called()
+
     def test_valid_grant_delivers_only_its_revision_asset(self) -> None:
         with patch(
             "backend.app.routers.preview.storage.get_bytes",
