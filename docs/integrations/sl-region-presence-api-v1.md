@@ -24,7 +24,7 @@ Body:
 }
 ```
 
-The gateway token identifies the configured gateway. The region name/corner are descriptive routing data, not authentication. The avatar UUID is an external SL identifier and must not be treated as proof that the visitor owns an InRealm account.
+The gateway token identifies the configured gateway. The region name and region corner select the matching enabled Region Binding; they are routing selectors, not authentication. Exact region bindings take precedence over intentionally blank wildcard fields. Numeric vector formatting is normalized so LSL values such as `<256.000000, 512.000000, 0.000000>` match equivalent values entered without trailing zeroes. The avatar UUID is an external SL identifier and must not be treated as proof that the visitor owns an InRealm account. The gateway_owner_id is currently informational and is not an authorization factor.
 
 ## Success response
 
@@ -33,7 +33,7 @@ HTTP 200:
 ```json
 {
   "avatar_id": "00000000-0000-0000-0000-000000000000",
-  "url": "https://inrealm.example/scene/SCENE_ID/preview?ticket=SHORT_LIVED_TICKET"
+  "url": "https://viewer.example.com/preview/SHORT_LIVED_TICKET"
 }
 ```
 
@@ -53,6 +53,7 @@ The LSL gateway passes the URL to `llLoadURL`. The SL Viewer asks the user to co
 - `401`: missing, invalid, or revoked gateway token.
 - `404`: gateway has no published Scene mapping.
 - `429`: visitor or gateway rate limit exceeded.
+- `503`: production rate-limiting service unavailable; the backend fails closed.
 - `5xx`: temporary service failure.
 
 Do not return internal storage URLs, credentials, private Scene metadata, or reusable account tokens.
