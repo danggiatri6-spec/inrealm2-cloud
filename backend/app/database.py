@@ -6,15 +6,31 @@ from collections.abc import Generator
 from sqlalchemy import create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from .config import APP_ENV, DATABASE_URL
+from .config import (
+    APP_ENV,
+    DATABASE_URL,
+    DB_MAX_OVERFLOW,
+    DB_POOL_RECYCLE,
+    DB_POOL_SIZE,
+    DB_POOL_TIMEOUT,
+)
 
 connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite:") else {}
-engine = create_engine(
-    DATABASE_URL,
-    connect_args=connect_args,
-    pool_pre_ping=True,
-    echo=False,
-)
+engine_options = {
+    "connect_args": connect_args,
+    "pool_pre_ping": True,
+    "echo": False,
+}
+# SQLite keeps its dialect-specific pool defaults. PostgreSQL uses explicit,
+# per-process limits so operators can budget aggregate connections across workers.
+if DATABASE_URL.startswith("postgresql"):
+    engine_options.update(
+        pool_size=DB_POOL_SIZE,
+        max_overflow=DB_MAX_OVERFLOW,
+        pool_timeout=DB_POOL_TIMEOUT,
+        pool_recycle=DB_POOL_RECYCLE,
+    )
+engine = create_engine(DATABASE_URL, **engine_options)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 
