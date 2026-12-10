@@ -31,7 +31,7 @@ def _resolve_ticket(raw_ticket: str, db: Session) -> PreviewTicket:
     exp = ticket.expires_at
     if exp.tzinfo is None:
         exp = exp.replace(tzinfo=timezone.utc)
-    if exp < now or ticket.redeemed:
+    if exp <= now or ticket.redeemed:
         raise HTTPException(status_code=404, detail="Invalid or expired ticket")
     return ticket
 
