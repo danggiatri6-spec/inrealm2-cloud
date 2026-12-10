@@ -9,7 +9,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .. import storage
@@ -29,6 +28,8 @@ def report_intent_backed_orphans(
     if grace_period <= timedelta(0):
         raise ValueError("Grace period must be positive")
     current = now or datetime.now(timezone.utc)
+    if db.bind is not None and db.bind.dialect.name == "sqlite" and current.tzinfo is not None:
+        current = current.replace(tzinfo=None)
     cutoff = current - grace_period
     candidate_rows = (
         db.query(BlobUploadIntent.sha256)
