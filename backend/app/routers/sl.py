@@ -6,12 +6,17 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..config import PREVIEW_TICKET_TTL, PUBLIC_VIEWER_BASE_URL
+from ..config import (
+    PREVIEW_TICKET_TTL,
+    PUBLIC_VIEWER_BASE_URL,
+    REGION_PRESENCE_AVATAR_RATE_PER_MINUTE,
+    REGION_PRESENCE_RATE_PER_MINUTE,
+)
 from ..database import get_db
 from ..models import GatewayCredential, PreviewTicket, RegionBinding, Scene, SceneRevision
 from ..schemas import RegionPresenceRequest, RegionPresenceResponse
 from ..security import hash_token, new_opaque_id, resolve_gateway
-from ..services.rate_limit import check_rate
+from ..services.rate_limit import check_rate_scopes
 
 router = APIRouter(prefix="/api/v1/sl", tags=["secondlife"])
 
@@ -66,7 +71,20 @@ def region_presence(
     gateway: GatewayCredential = Depends(resolve_gateway),
     db: Session = Depends(get_db),
 ) -> RegionPresenceResponse:
-    check_rate(f"presence:{gateway.id}")
+    # The gateway cap protects the service; the per-avatar cap prevents one
+    # client from exhausting the aggregate allowance. Hash untrusted avatar IDs.
+    import hashlib
+
+    avatar_scope = hashlib.sha256(body.avatar_id.encode("utf-8")).hexdigest()
+    check_rate_scopes(
+        [
+            (f"presence:gateway:{gateway.id}", REGION_PRESENCE_RATE_PER_MINUTE),
+            (
+                f"presence:avatar:{gateway.id}:{avatar_scope}",
+                REGION_PRESENCE_AVATAR_RATE_PER_MINUTE,
+            ),
+        ]
+    )
 
     binding = _select_region_binding(
         db,
