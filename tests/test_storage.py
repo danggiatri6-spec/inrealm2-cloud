@@ -52,6 +52,18 @@ class ContentAddressedStorageTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "SHA-256 integrity"):
                     storage.get_bytes(digest)
 
+    def test_local_reupload_repairs_corrupted_content_addressed_blob(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(storage, "STORAGE_BACKEND", "local"), patch.object(
+                storage, "STORAGE_DIR", Path(tmp)
+            ):
+                data = b"known good content"
+                digest = storage.put_bytes(data)
+                storage.storage_path(digest).write_bytes(b"corrupted")
+                self.assertEqual(storage.put_bytes(data), digest)
+                self.assertEqual(storage.get_bytes(digest), data)
+
+
     def test_local_write_failure_never_leaves_partial_destination_or_temp_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(storage, "STORAGE_BACKEND", "local"), patch.object(
