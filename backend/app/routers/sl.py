@@ -78,9 +78,9 @@ def region_presence(
     avatar_scope = hashlib.sha256(body.avatar_id.encode("utf-8")).hexdigest()
     check_rate_scopes(
         [
-            (f"presence:gateway:{gateway.id}", REGION_PRESENCE_RATE_PER_MINUTE),
+            (f"presence:{{{gateway.id}}}:gateway", REGION_PRESENCE_RATE_PER_MINUTE),
             (
-                f"presence:avatar:{gateway.id}:{avatar_scope}",
+                f"presence:{{{gateway.id}}}:avatar:{avatar_scope}",
                 REGION_PRESENCE_AVATAR_RATE_PER_MINUTE,
             ),
         ]
