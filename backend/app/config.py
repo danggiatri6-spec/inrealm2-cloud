@@ -62,6 +62,19 @@ PREVIEW_TICKET_TTL = int(os.getenv("INREALM_PREVIEW_TICKET_TTL", "300"))
 ASSET_GRANT_TTL = int(os.getenv("INREALM_ASSET_GRANT_TTL", "300"))
 REGION_PRESENCE_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_RATE", "30"))
 MAX_ASSET_BYTES = 64 * 1024 * 1024
+STORAGE_BACKEND = os.getenv("INREALM_STORAGE_BACKEND", "local").strip().lower()
+S3_BUCKET = os.getenv("INREALM_S3_BUCKET")
+S3_REGION = os.getenv("INREALM_S3_REGION", "us-east-1")
+S3_ENDPOINT_URL = os.getenv("INREALM_S3_ENDPOINT_URL")
+S3_PREFIX = os.getenv("INREALM_S3_PREFIX", "inrealm2/assets").strip("/")
+
+if STORAGE_BACKEND not in {"local", "s3"}:
+    raise RuntimeError("INREALM_STORAGE_BACKEND must be either local or s3")
+if APP_ENV == "production":
+    if STORAGE_BACKEND != "s3":
+        raise RuntimeError("Production storage must use the private S3-compatible object store")
+    if not S3_BUCKET:
+        raise RuntimeError("INREALM_S3_BUCKET must be set when S3 storage is enabled")
 
 STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 DATA_DIR.mkdir(parents=True, exist_ok=True)
