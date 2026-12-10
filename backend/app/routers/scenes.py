@@ -134,22 +134,25 @@ def duplicate_scene(
     source = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
     if not source:
         raise HTTPException(status_code=404, detail="Scene not found")
+
     source_revision = None
-        if source.current_revision > 0:
-            source_revision = (
-                db.query(SceneRevision)
-                .filter(
-                    SceneRevision.scene_id == source.id,
-                    SceneRevision.revision_number == source.current_revision,
-                )
-                .one_or_none()
+    if source.current_revision > 0:
+        source_revision = (
+            db.query(SceneRevision)
+            .filter(
+                SceneRevision.scene_id == source.id,
+                SceneRevision.revision_number == source.current_revision,
             )
-        protected_digests = {asset.sha256 for asset in source.assets}
-        if source_revision is not None:
-            protected_digests.update(link.sha256 for link in source_revision.asset_links)
-    
-        with digest_locks(protected_digests):
-            new_id = new_opaque_id("scene_")
+            .one_or_none()
+        )
+    protected_digests = {asset.sha256 for asset in source.assets}
+    if source_revision is not None:
+        protected_digests.update(link.sha256 for link in source_revision.asset_links)
+
+    # Every new Asset and RevisionAsset reference is created while holding
+    # the same digest locks used by uploads and the future collector.
+    with digest_locks(protected_digests):
+        new_id = new_opaque_id("scene_")
         copy = Scene(
             id=new_id,
             owner_id=owner_id,
@@ -160,7 +163,6 @@ def duplicate_scene(
             source_scene_id=source.id,
         )
         db.add(copy)
-        # Copy latest assets under new scene_id (same digests)
         for asset in source.assets:
             db.add(
                 Asset(
@@ -172,35 +174,33 @@ def duplicate_scene(
                 )
             )
         if source_revision is not None:
-            rev = source_revision
-            if rev:
-                manifest = json.loads(rev.manifest_json)
-                if "scene" in manifest and isinstance(manifest["scene"], dict):
-                    manifest["scene"]["id"] = new_id
-                    manifest["scene"]["sourceSceneId"] = source.id
-                    manifest["scene"]["title"] = copy.title
-                new_rev = SceneRevision(
-                    scene_id=new_id,
-                    revision_number=1,
-                    manifest_json=json.dumps(manifest, ensure_ascii=False),
-                )
-                db.add(new_rev)
-                db.flush()
-                for link in rev.asset_links:
-                    db.add(
-                        RevisionAsset(
-                            revision_id=new_rev.id,
-                            asset_path=link.asset_path,
-                            sha256=link.sha256,
-                            size_bytes=link.size_bytes,
-                            media_type=link.media_type,
-                        )
+            manifest = json.loads(source_revision.manifest_json)
+            if "scene" in manifest and isinstance(manifest["scene"], dict):
+                manifest["scene"]["id"] = new_id
+                manifest["scene"]["sourceSceneId"] = source.id
+                manifest["scene"]["title"] = copy.title
+            new_rev = SceneRevision(
+                scene_id=new_id,
+                revision_number=1,
+                manifest_json=json.dumps(manifest, ensure_ascii=False),
+            )
+            db.add(new_rev)
+            db.flush()
+            for link in source_revision.asset_links:
+                db.add(
+                    RevisionAsset(
+                        revision_id=new_rev.id,
+                        asset_path=link.asset_path,
+                        sha256=link.sha256,
+                        size_bytes=link.size_bytes,
+                        media_type=link.media_type,
                     )
-                copy.current_revision = 1
+                )
+            copy.current_revision = 1
         db.commit()
         db.refresh(copy)
         return _scene_out(copy)
-    
+
 
 @router.put("/{scene_id}/assets/{asset_path:path}")
 async def upload_asset(
