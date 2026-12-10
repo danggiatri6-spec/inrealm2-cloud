@@ -83,9 +83,14 @@ def get_bytes(sha256: str) -> bytes | None:
             response = _get_s3_client().get_object(Bucket=S3_BUCKET, Key=storage_key(sha256))
             body = response["Body"]
             try:
-                return body.read()
+                data = body.read(MAX_ASSET_BYTES + 1)
             finally:
                 body.close()
+            if len(data) > MAX_ASSET_BYTES:
+                raise ValueError("Stored asset exceeds configured size limit")
+            if sha256_bytes(data) != sha256:
+                raise ValueError("Stored asset failed SHA-256 integrity check")
+            return data
         except ClientError as exc:
             code = str(exc.response.get("Error", {}).get("Code", ""))
             if code in {"NoSuchKey", "404", "NotFound"}:
@@ -95,7 +100,12 @@ def get_bytes(sha256: str) -> bytes | None:
     path = storage_path(sha256)
     if not path.is_file():
         return None
-    return path.read_bytes()
+    if path.stat().st_size > MAX_ASSET_BYTES:
+        raise ValueError("Stored asset exceeds configured size limit")
+    data = path.read_bytes()
+    if sha256_bytes(data) != sha256:
+        raise ValueError("Stored asset failed SHA-256 integrity check")
+    return data
 
 
 def exists(sha256: str) -> bool:
