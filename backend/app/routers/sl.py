@@ -47,11 +47,13 @@ def _select_region_binding(
     requested_corner = _normalize_region_corner(region_corner)
     matches: list[tuple[int, int, RegionBinding]] = []
     for candidate in candidates:
-        if candidate.region_name and candidate.region_name.casefold() != region_name.casefold():
+        candidate_name = candidate.region_name.strip()
+        candidate_corner = candidate.region_corner.strip()
+        if candidate_name and candidate_name.casefold() != region_name.strip().casefold():
             continue
-        if candidate.region_corner and _normalize_region_corner(candidate.region_corner) != requested_corner:
+        if candidate_corner and _normalize_region_corner(candidate_corner) != requested_corner:
             continue
-        specificity = int(bool(candidate.region_name)) + int(bool(candidate.region_corner))
+        specificity = int(bool(candidate_name)) + int(bool(candidate_corner))
         matches.append((specificity, candidate.id, candidate))
     if not matches:
         return None
