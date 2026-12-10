@@ -9,7 +9,7 @@ from contextlib import ExitStack, contextmanager
 from typing import Iterator
 
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError, TimeoutError as SQLAlchemyTimeoutError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from sqlalchemy.engine import Engine
 
 from ..database import engine as default_engine
@@ -62,7 +62,7 @@ def digest_lock(
             text("SELECT pg_advisory_lock(hashtextextended(:digest, 0))"),
             {"digest": sha256},
         )
-    except BaseException:
+    except BaseException as exc:
         # Acquisition may have succeeded server-side even if the response was
         # lost. Never return an uncertain session to the pool with a live lock.
         try:
