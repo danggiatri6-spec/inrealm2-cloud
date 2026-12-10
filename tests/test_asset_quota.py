@@ -101,6 +101,29 @@ class OwnerAssetQuotaTests(unittest.TestCase):
         self.assertEqual(len(intents), 1)
         self.assertEqual(intents[0].state, "failed")
 
+    def test_storage_failure_leaves_failed_intent_without_asset_reference(self) -> None:
+        class Upload:
+            content_type = "model/gltf-binary"
+
+            async def read(self, limit):
+                return b"storage-failure-payload"
+
+        with patch.object(
+            scene_router.storage, "put_bytes", side_effect=RuntimeError("object store unavailable")
+        ) as put:
+            with self.assertRaisesRegex(RuntimeError, "object store unavailable"):
+                asyncio.run(
+                    scene_router.upload_asset(
+                        "scene-a", "failed.glb", "owner-a", self.db, Upload()
+                    )
+                )
+        put.assert_called_once()
+        intent = self.db.query(BlobUploadIntent).one()
+        self.assertEqual(intent.state, "failed")
+        self.assertEqual(self.db.query(Asset).count(), 0)
+        usage = self.db.get(OwnerStorageUsage, "owner-a")
+        self.assertIsNone(usage)
+
     def test_existing_same_path_and_digest_is_idempotent(self) -> None:
         digest = "d" * 64
         self.assertTrue(self.register("owner-a", "scene-a", "same.glb", digest, 50))
