@@ -23,10 +23,13 @@ def report_intent_backed_orphans(
     *,
     now: datetime | None = None,
     grace_period: timedelta = DEFAULT_GRACE_PERIOD,
+    max_candidates: int = 100,
 ) -> list[dict[str, Any]]:
     """Return a read-only report; never delete or mutate a blob or intent."""
     if grace_period <= timedelta(0):
         raise ValueError("Grace period must be positive")
+    if max_candidates < 1 or max_candidates > 1000:
+        raise ValueError("max_candidates must be between 1 and 1000")
     current = now or datetime.now(timezone.utc)
     if db.bind is not None and db.bind.dialect.name == "sqlite" and current.tzinfo is not None:
         current = current.replace(tzinfo=None)
@@ -36,6 +39,7 @@ def report_intent_backed_orphans(
         .filter(BlobUploadIntent.created_at <= cutoff)
         .distinct()
         .order_by(BlobUploadIntent.sha256)
+        .limit(max_candidates)
         .all()
     )
     report: list[dict[str, Any]] = []
@@ -117,6 +121,7 @@ def report_intent_backed_orphans(
                     "grace_period_seconds": int(grace_period.total_seconds()),
                 })
         except Exception as exc:
+            db.rollback()
             report.append({
                 "sha256": digest,
                 "status": "lock_or_database_error",
