@@ -187,23 +187,35 @@ def validate_asset_bytes(path: str, data: bytes) -> None:
             raise ScenePackError(f"GLB must be version 2 with a correct declared length: {path}")
         offset = 12
         found_json = False
+        found_bin = False
+        chunk_index = 0
         while offset < len(data):
             if offset + 8 > len(data):
                 raise ScenePackError(f"truncated GLB chunk header: {path}")
             chunk_length, chunk_type = struct.unpack("<II", data[offset:offset + 8])
             offset += 8
+            if chunk_length % 4:
+                raise ScenePackError(f"GLB chunk length must be 4-byte aligned: {path}")
             if chunk_length > len(data) - offset:
                 raise ScenePackError(f"truncated GLB chunk: {path}")
             chunk = data[offset:offset + chunk_length]
             offset += chunk_length
+            if chunk_index == 0 and chunk_type != 0x4E4F534A:
+                raise ScenePackError(f"GLB JSON chunk must be first: {path}")
             if chunk_type == 0x4E4F534A:
+                if found_json:
+                    raise ScenePackError(f"GLB must contain exactly one JSON chunk: {path}")
                 try:
                     document = json.loads(chunk.decode("utf-8").rstrip(" \t\r\n\x00"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                     raise ScenePackError(f"invalid GLB JSON chunk: {path}") from exc
                 _validate_gltf_document(document, path)
                 found_json = True
-                break
+            elif chunk_type == 0x004E4942:
+                if not found_json or found_bin:
+                    raise ScenePackError(f"GLB BIN chunk is duplicated or out of order: {path}")
+                found_bin = True
+            chunk_index += 1
         if not found_json:
             raise ScenePackError(f"GLB is missing its JSON chunk: {path}")
     elif suffix == ".gltf":
