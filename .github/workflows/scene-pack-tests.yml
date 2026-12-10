@@ -11,6 +11,8 @@ on:
       - "packages/scene_pack/**"
       - "tests/**"
       - "schemas/**"
+      - "alembic/**"
+      - "alembic.ini"
       - ".github/workflows/scene-pack-tests.yml"
 
 jobs:
@@ -23,6 +25,13 @@ jobs:
           python-version: "3.12"
       - name: Install backend dependencies
         run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements.txt
+      - name: Verify database migration bootstrap
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATABASE_URL: sqlite:///${{ runner.temp }}/inrealm2-migration-test.db
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+        run: python -m alembic upgrade head
       - name: Run Scene Pack and backend unit tests
         env:
           PYTHONPATH: ${{ github.workspace }}
