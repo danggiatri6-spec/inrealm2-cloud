@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Integer,
@@ -191,11 +192,11 @@ class BlobUploadIntent(Base):
     __tablename__ = "blob_upload_intents"
     __table_args__ = (
         # Keep the state machine constrained even when writes bypass the ORM.
-        __import__("sqlalchemy").CheckConstraint(
+        CheckConstraint(
             "state IN ('pending', 'stored', 'committed', 'failed')",
             name="ck_blob_upload_intent_state",
         ),
-        __import__("sqlalchemy").CheckConstraint(
+        CheckConstraint(
             "size_bytes >= 0",
             name="ck_blob_upload_intent_size_nonnegative",
         ),
