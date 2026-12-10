@@ -29,8 +29,8 @@ Minimum fields:
 
 Allowed transitions:
 
-- `pending -> stored`: object write completed and verified.
-- `stored -> committed`: Asset row, owner quota ledger, and intent state committed in one database transaction.
+- `pending -> stored`: object write completed; in the same DB transaction the Asset row, owner quota ledger, and `stored` intent state are committed atomically.
+- `stored -> committed`: a separate finalization marker after the Asset/quota transaction is already durable. A crash before this marker leaves a `stored` intent with a live Asset reference; the collector must recheck references and must not treat the state alone as permission to delete.
 - `pending|stored -> failed`: explicit terminal failure after the request has stopped; retain the row for a bounded diagnostic period.
 - A retry may create a new intent for the same digest. Do not revive an expired intent without re-establishing the digest lock.
 
