@@ -67,7 +67,9 @@ if APP_ENV == "production":
 
 PREVIEW_TICKET_TTL = int(os.getenv("INREALM_PREVIEW_TICKET_TTL", "300"))
 ASSET_GRANT_TTL = int(os.getenv("INREALM_ASSET_GRANT_TTL", "300"))
-REGION_PRESENCE_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_RATE", "30"))
+# Gateway aggregate ceiling and per-avatar ceiling are enforced together.
+REGION_PRESENCE_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_RATE", "300"))
+REGION_PRESENCE_AVATAR_RATE_PER_MINUTE = int(os.getenv("INREALM_PRESENCE_AVATAR_RATE", "30"))
 MAX_ASSET_BYTES = 64 * 1024 * 1024
 STORAGE_BACKEND = os.getenv("INREALM_STORAGE_BACKEND", "local").strip().lower()
 S3_BUCKET = os.getenv("INREALM_S3_BUCKET")
