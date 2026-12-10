@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
-from ..config import PREVIEW_TICKET_TTL, PUBLIC_BASE_URL
+from ..config import PREVIEW_TICKET_TTL, PUBLIC_VIEWER_BASE_URL
 from ..database import get_db
 from ..models import GatewayCredential, PreviewTicket, RegionBinding, Scene, SceneRevision
 from ..schemas import RegionPresenceRequest, RegionPresenceResponse
@@ -22,7 +22,6 @@ def region_presence(
     gateway: GatewayCredential = Depends(resolve_gateway),
     db: Session = Depends(get_db),
 ) -> RegionPresenceResponse:
-    # Rate limit per gateway + avatar
     check_rate(f"presence:{gateway.id}:{body.avatar_id}")
 
     binding = (
@@ -43,7 +42,6 @@ def region_presence(
     if scene.current_revision < 1:
         raise HTTPException(status_code=404, detail="Bound Scene has no revision")
 
-    # Visibility: public/unlisted ok for visitor handoff; private still allowed when bound by owner gateway
     rev = (
         db.query(SceneRevision)
         .filter(
@@ -68,5 +66,5 @@ def region_presence(
     db.add(ticket)
     db.commit()
 
-    url = f"{PUBLIC_BASE_URL}/preview/{raw_ticket}"
+    url = f"{PUBLIC_VIEWER_BASE_URL}/preview/{raw_ticket}"
     return RegionPresenceResponse(avatar_id=body.avatar_id, url=url)
