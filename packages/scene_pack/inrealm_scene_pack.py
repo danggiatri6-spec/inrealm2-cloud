@@ -170,9 +170,9 @@ def _validate_gltf_document(document: Any, path: str) -> None:
 def _validate_asset_bytes(path: str, data: bytes) -> None:
     suffix = Path(path).suffix.lower()
     if path.startswith("assets/environment/"):
-        if suffix == ".png" and not data.startswith(b"\\x89PNG\\r\\n\\x1a\\n"):
+        if suffix == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
             raise ScenePackError(f"invalid PNG signature: {path}")
-        if suffix in (".jpg", ".jpeg") and not data.startswith(b"\\xff\\xd8"):
+        if suffix in (".jpg", ".jpeg") and not data.startswith(b"\xff\xd8"):
             raise ScenePackError(f"invalid JPEG signature: {path}")
         if suffix == ".webp" and not (len(data) >= 12 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
             raise ScenePackError(f"invalid WebP signature: {path}")
@@ -198,7 +198,7 @@ def _validate_asset_bytes(path: str, data: bytes) -> None:
             offset += chunk_length
             if chunk_type == 0x4E4F534A:
                 try:
-                    document = json.loads(chunk.decode("utf-8").rstrip(" \\t\\r\\n\\x00"))
+                    document = json.loads(chunk.decode("utf-8").rstrip(" \t\r\n\x00"))
                 except (UnicodeDecodeError, json.JSONDecodeError) as exc:
                     raise ScenePackError(f"invalid GLB JSON chunk: {path}") from exc
                 _validate_gltf_document(document, path)
