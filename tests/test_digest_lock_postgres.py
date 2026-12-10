@@ -7,7 +7,7 @@ import uuid
 
 from sqlalchemy import create_engine
 
-from backend.app.services.digest_lock import digest_lock
+from backend.app.services.digest_lock import digest_lock, digest_locks
 
 
 DATABASE_URL = os.getenv("TEST_DATABASE_URL", "")
@@ -25,6 +25,44 @@ class PostgreSQLDigestLockTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls) -> None:
         cls.engine.dispose()
+
+    def test_reversed_multi_digest_requests_complete_without_deadlock(self) -> None:
+        first_digest = uuid.uuid4().hex + uuid.uuid4().hex
+        second_digest = uuid.uuid4().hex + uuid.uuid4().hex
+        start = threading.Barrier(2, timeout=10)
+        completed: list[str] = []
+        errors: list[str] = []
+        result_lock = threading.Lock()
+
+        def worker(label: str, digests: list[str]) -> None:
+            try:
+                start.wait()
+                with digest_locks(digests, db_engine=self.engine):
+                    with result_lock:
+                        completed.append(label)
+            except Exception as exc:
+                with result_lock:
+                    errors.append(f"{label}: {type(exc).__name__}: {exc}")
+
+        threads = [
+            threading.Thread(target=worker, args=("forward", [first_digest, second_digest])),
+            threading.Thread(target=worker, args=("reverse", [second_digest, first_digest])),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=15)
+        self.assertTrue(all(not thread.is_alive() for thread in threads), "multi-digest workers deadlocked")
+        self.assertCountEqual(completed, ["forward", "reverse"])
+        self.assertEqual(errors, [])
+
+    def test_lock_is_released_when_protected_operation_raises(self) -> None:
+        digest = uuid.uuid4().hex + uuid.uuid4().hex
+        with self.assertRaisesRegex(RuntimeError, "simulated operation failure"):
+            with digest_lock(digest, db_engine=self.engine):
+                raise RuntimeError("simulated operation failure")
+        with digest_lock(digest, db_engine=self.engine):
+            pass
 
     def test_same_digest_lock_serializes_independent_workers(self) -> None:
         digest = uuid.uuid4().hex + uuid.uuid4().hex
