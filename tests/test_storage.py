@@ -52,6 +52,20 @@ class ContentAddressedStorageTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "SHA-256 integrity"):
                     storage.get_bytes(digest)
 
+    def test_local_write_failure_never_leaves_partial_destination_or_temp_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(storage, "STORAGE_BACKEND", "local"), patch.object(
+                storage, "STORAGE_DIR", Path(tmp)
+            ), patch.object(storage.os, "replace", side_effect=OSError("simulated disk failure")):
+                data = b"atomic write test"
+                digest = storage.sha256_bytes(data)
+                with self.assertRaisesRegex(OSError, "simulated disk failure"):
+                    storage.put_bytes(data)
+                destination = storage.storage_path(digest)
+                self.assertFalse(destination.exists())
+                self.assertEqual(list(destination.parent.glob("*.tmp")), [])
+
+
     def test_s3_round_trip_uses_content_addressed_key(self) -> None:
         fake = FakeS3()
         with patch.object(storage, "STORAGE_BACKEND", "s3"), patch.object(
