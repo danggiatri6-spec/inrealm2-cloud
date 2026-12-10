@@ -1,4 +1,4 @@
-"""Token hashing and simple auth helpers."""
+"""Token hashing and owner/gateway authentication helpers."""
 from __future__ import annotations
 
 import hashlib
@@ -9,9 +9,9 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
-from .config import OWNER_API_KEY
+from .config import APP_ENV, OWNER_API_KEY
 from .database import get_db
-from .models import GatewayCredential
+from .models import GatewayCredential, OwnerCredential
 
 
 def new_opaque_id(prefix: str = "", nbytes: int = 16) -> str:
@@ -30,16 +30,30 @@ def verify_token(raw: str, expected_hash: str) -> bool:
 def require_owner(
     authorization: Annotated[str | None, Header()] = None,
     x_api_key: Annotated[str | None, Header(alias="X-API-Key")] = None,
+    db: Session = Depends(get_db),
 ) -> str:
-    """Local owner auth: Bearer <OWNER_API_KEY> or X-API-Key header."""
+    """Resolve a per-owner credential; the raw token is never stored in the database."""
     token = None
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization[7:].strip()
     elif x_api_key:
         token = x_api_key.strip()
-    if not token or not hmac.compare_digest(token, OWNER_API_KEY):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid owner credentials")
-    return "local-owner"
+
+    if not token:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing owner credentials")
+
+    # Compatibility only for local development; production never accepts a shared static key.
+    if APP_ENV != "production" and OWNER_API_KEY and hmac.compare_digest(token, OWNER_API_KEY):
+        return "local-owner"
+
+    credential = (
+        db.query(OwnerCredential)
+        .filter(OwnerCredential.token_hash == hash_token(token))
+        .one_or_none()
+    )
+    if credential is None or credential.revoked:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or revoked owner credentials")
+    return credential.owner_id
 
 
 def resolve_gateway(
