@@ -246,7 +246,9 @@ async def upload_asset(
                 asset_path=asset_path, sha256=digest,
                 size_bytes=len(data), media_type=media,
             )
-            storage.put_bytes(data)
+            stored_digest = storage.put_bytes(data)
+            if stored_digest != digest:
+                raise RuntimeError("Storage returned a digest that does not match the upload")
             if not transition_upload_intent(
                 db, intent_id=intent_id, expected_state="pending", next_state="stored",
             ):
