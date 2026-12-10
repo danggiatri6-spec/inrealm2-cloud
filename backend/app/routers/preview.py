@@ -39,7 +39,12 @@ def _resolve_ticket(raw_ticket: str, db: Session) -> PreviewTicket:
 @router.get("/api/v1/preview/{ticket}", response_model=PreviewBootstrap)
 def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBootstrap:
     pt = _resolve_ticket(ticket, db)
-    gateway = db.query(GatewayCredential).filter(\n        GatewayCredential.id == pt.gateway_id, GatewayCredential.revoked.is_(False)\n    ).one_or_none()\n    if not gateway:\n        raise HTTPException(status_code=404, detail="Invalid or expired ticket")\n    scene = db.query(Scene).filter(Scene.id == pt.scene_id).one_or_none()
+    gateway = db.query(GatewayCredential).filter(
+        GatewayCredential.id == pt.gateway_id, GatewayCredential.revoked.is_(False)
+    ).one_or_none()
+    if not gateway:
+        raise HTTPException(status_code=404, detail="Invalid or expired ticket")
+    scene = db.query(Scene).filter(Scene.id == pt.scene_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Scene not found")
     rev = (
@@ -65,6 +70,7 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
                 revision_number=pt.revision_number,
                 asset_path=link.asset_path,
                 sha256=link.sha256,
+                gateway_id=pt.gateway_id,
                 expires_at=datetime.now(timezone.utc) + timedelta(seconds=ASSET_GRANT_TTL),
             )
         )
@@ -84,6 +90,12 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
             PreviewTicket.id == pt.id,
             PreviewTicket.redeemed.is_(False),
             PreviewTicket.expires_at > datetime.now(timezone.utc),
+            exists(
+                select(GatewayCredential.id).where(
+                    GatewayCredential.id == PreviewTicket.gateway_id,
+                    GatewayCredential.revoked.is_(False),
+                )
+            ),
         )
         .values(redeemed=True)
         # The expiry predicate compares aware UTC values in SQL. Disable ORM
@@ -109,6 +121,11 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
     row = db.query(AssetGrant).filter(AssetGrant.grant_hash == hash_token(grant)).one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Invalid grant")
+    gateway = db.query(GatewayCredential).filter(
+        GatewayCredential.id == row.gateway_id, GatewayCredential.revoked.is_(False)
+    ).one_or_none()
+    if not gateway:
+        raise HTTPException(status_code=404, detail="Invalid or revoked asset grant")
     now = datetime.now(timezone.utc)
     exp = row.expires_at
     if exp.tzinfo is None:
