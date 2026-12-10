@@ -6,13 +6,13 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
-from sqlalchemy import update
+from sqlalchemy import exists, select, update
 from sqlalchemy.orm import Session
 
 from .. import storage
 from ..config import ASSET_GRANT_TTL, PUBLIC_BASE_URL
 from ..database import get_db
-from ..models import AssetGrant, PreviewTicket, RevisionAsset, Scene, SceneRevision
+from ..models import AssetGrant, GatewayCredential, PreviewTicket, RevisionAsset, Scene, SceneRevision
 from ..schemas import PreviewBootstrap
 from ..security import hash_token, new_opaque_id
 
@@ -39,7 +39,7 @@ def _resolve_ticket(raw_ticket: str, db: Session) -> PreviewTicket:
 @router.get("/api/v1/preview/{ticket}", response_model=PreviewBootstrap)
 def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBootstrap:
     pt = _resolve_ticket(ticket, db)
-    scene = db.query(Scene).filter(Scene.id == pt.scene_id).one_or_none()
+    gateway = db.query(GatewayCredential).filter(\n        GatewayCredential.id == pt.gateway_id, GatewayCredential.revoked.is_(False)\n    ).one_or_none()\n    if not gateway:\n        raise HTTPException(status_code=404, detail="Invalid or expired ticket")\n    scene = db.query(Scene).filter(Scene.id == pt.scene_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Scene not found")
     rev = (
