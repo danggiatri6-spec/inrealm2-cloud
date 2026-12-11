@@ -297,6 +297,8 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
                 scene_router.storage.get_bytes(self.missing_digest), repair_bytes
             )
         self.assertTrue(result.restored)
+        self.assertEqual(result.sha256, self.missing_digest)
+        self.assertEqual(result.size_bytes, len(repair_bytes))
         self.assertEqual(
             fake_s3.objects[("inrealm-repair-test", scene_router.storage.storage_key(self.missing_digest))],
             repair_bytes,
