@@ -1,0 +1,170 @@
+from __future__ import annotations
+
+import json
+import struct
+import unittest
+from hashlib import sha256
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend.app.database import Base, get_db
+from backend.app.main import app
+from backend.app.models import RevisionAsset, Scene, SceneRevision
+
+
+def minimal_glb() -> bytes:
+    payload = json.dumps({"asset": {"version": "2.0"}}).encode("utf-8")
+    payload += b" " * ((4 - len(payload) % 4) % 4)
+    total = 12 + 8 + len(payload)
+    return (
+        b"glTF"
+        + struct.pack("<II", 2, total)
+        + struct.pack("<II", len(payload), 0x4E4F534A)
+        + payload
+    )
+
+
+class RevisionManagementApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.engine = create_engine(
+            "sqlite://",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(self.engine)
+        self.Session = sessionmaker(bind=self.engine, autoflush=False, autocommit=False)
+
+        def override_get_db():
+            db = self.Session()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        self.client = TestClient(app)
+        self.client.__enter__()
+        self.provisioning_key = "revision-test-provisioning-" + "x" * 32
+        with patch("backend.app.routers.owners.PROVISIONING_KEY", self.provisioning_key):
+            issued = self.client.post(
+                "/api/v1/admin/owners",
+                headers={"X-InRealm-Provisioning-Key": self.provisioning_key},
+                json={"owner_id": "revision-owner", "label": "revision tests"},
+            )
+        self.assertEqual(issued.status_code, 201, issued.text)
+        self.owner_headers = {"X-API-Key": issued.json()["api_key"]}
+        created = self.client.post(
+            "/api/v1/scenes",
+            headers=self.owner_headers,
+            json={"title": "Revision history"},
+        )
+        self.assertEqual(created.status_code, 201, created.text)
+        self.scene_id = created.json()["id"]
+
+        self.glb = minimal_glb()
+        self.digest = sha256(self.glb).hexdigest()
+        self.manifest_v1 = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": self.scene_id, "title": "Revision history"},
+            "content": {"models": [{"id": "cube", "asset": "assets/models/cube.glb"}]},
+        }
+        self.manifest_v2 = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 1,
+            "scene": {"id": self.scene_id, "title": "Revision history"},
+            "content": {"models": []},
+        }
+        with self.Session() as db:
+            scene = db.get(Scene, self.scene_id)
+            scene.current_revision = 2
+            first = SceneRevision(
+                scene_id=self.scene_id,
+                revision_number=1,
+                manifest_json=json.dumps(self.manifest_v1),
+            )
+            second = SceneRevision(
+                scene_id=self.scene_id,
+                revision_number=2,
+                manifest_json=json.dumps(self.manifest_v2),
+            )
+            db.add_all([first, second])
+            db.flush()
+            db.add(
+                RevisionAsset(
+                    revision_id=first.id,
+                    asset_path="assets/models/cube.glb",
+                    sha256=self.digest,
+                    size_bytes=len(self.glb),
+                    media_type="model/gltf-binary",
+                )
+            )
+            db.commit()
+
+    def tearDown(self) -> None:
+        self.client.__exit__(None, None, None)
+        app.dependency_overrides.clear()
+        self.engine.dispose()
+
+    def test_revision_history_is_newest_first_and_tenant_scoped(self) -> None:
+        response = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/revisions",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            [row["revision_number"] for row in response.json()],
+            [2, 1],
+        )
+        self.assertEqual(response.json()[1]["manifest"], self.manifest_v1)
+
+        other_owner_key = "not-a-valid-owner-key"
+        denied = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/revisions",
+            headers={"X-API-Key": other_owner_key},
+        )
+        self.assertEqual(denied.status_code, 401)
+
+    def test_restore_creates_new_revision_and_preserves_historical_asset_digest(self) -> None:
+        with patch("backend.app.routers.scenes.storage.exists", return_value=True), patch(
+            "backend.app.routers.scenes.storage.get_bytes",
+            return_value=self.glb,
+        ):
+            restored = self.client.post(
+                f"/api/v1/scenes/{self.scene_id}/revisions/1/restore",
+                headers=self.owner_headers,
+            )
+        self.assertEqual(restored.status_code, 201, restored.text)
+        self.assertEqual(restored.json()["revision_number"], 3)
+        self.assertEqual(
+            restored.json()["manifest"]["content"]["models"][0]["asset"],
+            "assets/models/cube.glb",
+        )
+
+        with self.Session() as db:
+            scene = db.get(Scene, self.scene_id)
+            self.assertEqual(scene.current_revision, 3)
+            revision = (
+                db.query(SceneRevision)
+                .filter_by(scene_id=self.scene_id, revision_number=3)
+                .one()
+            )
+            links = db.query(RevisionAsset).filter_by(revision_id=revision.id).all()
+            self.assertEqual(len(links), 1)
+            self.assertEqual(links[0].sha256, self.digest)
+            self.assertEqual(links[0].asset_path, "assets/models/cube.glb")
+
+    def test_restore_returns_404_for_missing_revision(self) -> None:
+        response = self.client.post(
+            f"/api/v1/scenes/{self.scene_id}/revisions/999/restore",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(response.status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
