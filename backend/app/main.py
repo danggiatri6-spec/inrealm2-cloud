@@ -165,7 +165,6 @@ def _add_openapi_error_descriptions() -> None:
             response["description"] = description
 
 
-_add_openapi_error_descriptions()
 
 app.add_middleware(
     CORSMiddleware,
@@ -187,6 +186,9 @@ app.include_router(scenes.router)
 app.include_router(gateways.router)
 app.include_router(sl.router)
 app.include_router(preview.router)
+
+# All route definitions must be registered before mutating the generated schema.
+_add_openapi_error_descriptions()
 
 
 @app.exception_handler(Exception)
