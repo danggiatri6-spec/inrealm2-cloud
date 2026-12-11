@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -163,12 +163,12 @@ def update_binding(
     )
 
 
-@router.delete("/bindings/{binding_id}", status_code=204)
+@router.delete("/bindings/{binding_id}", status_code=204, response_class=Response)
 def delete_binding(
     binding_id: int,
     owner_id: Annotated[str, Depends(require_owner)],
     db: Session = Depends(get_db),
-) -> None:
+) -> Response:
     row = (
         db.query(RegionBinding)
         .join(GatewayCredential)
@@ -182,3 +182,4 @@ def delete_binding(
         raise HTTPException(status_code=404, detail="Binding not found")
     db.delete(row)
     db.commit()
+    return Response(status_code=204)
