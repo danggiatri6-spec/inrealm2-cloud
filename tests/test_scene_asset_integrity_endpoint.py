@@ -195,5 +195,66 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 404)
         writer.assert_not_called()
 
+
+    def test_repair_fails_closed_when_readback_is_missing(self) -> None:
+        from contextlib import nullcontext
+        repair_bytes = b"missing object"
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router, "digest_lock", return_value=nullcontext()
+        ), patch.object(
+            scene_router.storage, "put_bytes", return_value=self.missing_digest
+        ), patch.object(scene_router.storage, "get_bytes", return_value=None):
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                    "owner-a", self.db,
+                    UploadFile(filename="missing.glb", file=io.BytesIO(repair_bytes)),
+                ))
+        self.assertEqual(ctx.exception.status_code, 503)
+
+    def test_repair_does_not_change_scene_history_or_quota(self) -> None:
+        from contextlib import nullcontext
+        scene = self.db.query(Scene).filter(Scene.id == "scene-owner-a").one()
+        revision = self.db.query(SceneRevision).filter(
+            SceneRevision.scene_id == scene.id,
+            SceneRevision.revision_number == 1,
+        ).one()
+        usage = self.db.query(OwnerStorageUsage).filter(
+            OwnerStorageUsage.owner_id == "owner-a"
+        ).one()
+        before = (
+            scene.current_revision, revision.manifest_json,
+            self.db.query(Asset).count(), self.db.query(RevisionAsset).count(),
+            usage.used_bytes, usage.quota_bytes,
+        )
+        repair_bytes = b"missing object"
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router, "digest_lock", return_value=nullcontext()
+        ), patch.object(
+            scene_router.storage, "put_bytes", return_value=self.missing_digest
+        ), patch.object(scene_router.storage, "get_bytes", return_value=repair_bytes):
+            result = asyncio.run(scene_router.repair_referenced_asset(
+                "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                "owner-a", self.db,
+                UploadFile(filename="missing.glb", file=io.BytesIO(repair_bytes)),
+            ))
+        self.assertFalse(result.history_modified)
+        self.assertFalse(result.quota_modified)
+        self.db.expire_all()
+        scene = self.db.query(Scene).filter(Scene.id == "scene-owner-a").one()
+        revision = self.db.query(SceneRevision).filter(
+            SceneRevision.scene_id == scene.id,
+            SceneRevision.revision_number == 1,
+        ).one()
+        usage = self.db.query(OwnerStorageUsage).filter(
+            OwnerStorageUsage.owner_id == "owner-a"
+        ).one()
+        after = (
+            scene.current_revision, revision.manifest_json,
+            self.db.query(Asset).count(), self.db.query(RevisionAsset).count(),
+            usage.used_bytes, usage.quota_bytes,
+        )
+        self.assertEqual(after, before)
+
 if __name__ == "__main__":
     unittest.main()
