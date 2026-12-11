@@ -136,6 +136,45 @@ class RevisionManagementApiTests(unittest.TestCase):
         )
         self.assertEqual(denied.status_code, 404)
 
+    def test_compare_reports_manifest_and_asset_changes(self) -> None:
+        response = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/revisions/1/compare/2",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["from_revision"], 1)
+        self.assertEqual(data["to_revision"], 2)
+        self.assertTrue(data["manifest_changed_paths"])
+        self.assertEqual(data["assets_added"], [])
+        self.assertEqual(
+            data["assets_removed"],
+            [{
+                "path": "assets/models/cube.glb",
+                "from_sha256": self.digest,
+                "to_sha256": None,
+            }],
+        )
+        self.assertEqual(data["assets_changed"], [])
+
+        foreign = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/revisions/1/compare/2",
+            headers=self.foreign_headers,
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+    def test_compare_rejects_same_revision_and_missing_revision(self) -> None:
+        same = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/revisions/1/compare/1",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(same.status_code, 422)
+        missing = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/revisions/1/compare/99",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(missing.status_code, 404)
+
     def test_restore_creates_new_revision_and_preserves_historical_asset_digest(self) -> None:
         with patch("backend.app.routers.scenes.storage.exists", return_value=True), patch(
             "backend.app.routers.scenes.storage.get_bytes",
