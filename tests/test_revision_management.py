@@ -57,6 +57,14 @@ class RevisionManagementApiTests(unittest.TestCase):
             )
         self.assertEqual(issued.status_code, 201, issued.text)
         self.owner_headers = {"X-API-Key": issued.json()["api_key"]}
+        with patch("backend.app.routers.owners.PROVISIONING_KEY", self.provisioning_key):
+            foreign = self.client.post(
+                "/api/v1/admin/owners",
+                headers={"X-InRealm-Provisioning-Key": self.provisioning_key},
+                json={"owner_id": "revision-foreign", "label": "foreign tenant"},
+            )
+        self.assertEqual(foreign.status_code, 201, foreign.text)
+        self.foreign_headers = {"X-API-Key": foreign.json()["api_key"]}
         created = self.client.post(
             "/api/v1/scenes",
             headers=self.owner_headers,
@@ -122,12 +130,11 @@ class RevisionManagementApiTests(unittest.TestCase):
         )
         self.assertEqual(response.json()[1]["manifest"], self.manifest_v1)
 
-        other_owner_key = "not-a-valid-owner-key"
         denied = self.client.get(
             f"/api/v1/scenes/{self.scene_id}/revisions",
-            headers={"X-API-Key": other_owner_key},
+            headers=self.foreign_headers,
         )
-        self.assertEqual(denied.status_code, 401)
+        self.assertEqual(denied.status_code, 404)
 
     def test_restore_creates_new_revision_and_preserves_historical_asset_digest(self) -> None:
         with patch("backend.app.routers.scenes.storage.exists", return_value=True), patch(
