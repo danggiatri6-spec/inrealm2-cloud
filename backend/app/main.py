@@ -137,6 +137,11 @@ OPENAPI_ERROR_RESPONSES = {
         401: "Owner authentication failed.",
         404: "Scene not found.",
     },
+    ("GET", "/api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}"): {
+        401: "Owner authentication failed.",
+        404: "Scene or revision not found.",
+        422: "Two distinct positive revision numbers are required.",
+    },
     ("GET", "/api/v1/scenes/{scene_id}/revisions/{revision_number}"): {
         401: "Owner authentication failed.",
         404: "Scene or revision not found.",
