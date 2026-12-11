@@ -13,12 +13,14 @@ from sqlalchemy.orm import Session
 from ..config import MAX_ASSET_BYTES
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
-from ..schemas import RevisionCompareOut, RevisionCreate, RevisionOut, SceneAssetInventoryOut, SceneAssetOut, SceneCreate, SceneOut, SceneUpdate
+from ..schemas import AssetIntegrityAuditIn, AssetIntegrityAuditOut, AssetIntegrityAuditItem, RevisionCompareOut, RevisionCreate, RevisionOut, SceneAssetInventoryOut, SceneAssetOut, SceneCreate, SceneOut, SceneUpdate
 from ..security import new_opaque_id, require_owner
 from .. import storage
 from ..services.asset_quota import register_asset
 from ..services.digest_lock import digest_lock, digest_locks
 from ..services.upload_intents import build_upload_intent, transition_upload_intent
+from ..services.blob_audit import verify_referenced_blobs
+from ..services.rate_limit import check_rate_scopes
 
 router = APIRouter(prefix="/api/v1/scenes", tags=["scenes"])
 
@@ -339,6 +341,77 @@ def list_scene_assets(
         manifest_missing_metadata_assets=missing_metadata_assets,
         manifest_validation_error=manifest_validation_error,
         assets=assets,
+    )
+
+
+
+@router.post("/{scene_id}/assets/integrity-audit", response_model=AssetIntegrityAuditOut)
+def audit_scene_asset_integrity(
+    scene_id: str,
+    body: AssetIntegrityAuditIn,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> AssetIntegrityAuditOut:
+    """Read-only, bounded verification of this owner's Scene-referenced blobs."""
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+
+    # Separate owner+scene buckets prevent one tenant from consuming another's audit budget.
+    check_rate_scopes([(f"asset-integrity:{owner_id}:{scene_id}", 6)], window_s=60)
+
+    entries: dict[str, dict] = {}
+    uploaded = db.query(Asset).filter(Asset.scene_id == scene_id).all()
+    for row in uploaded:
+        item = entries.setdefault(row.sha256, {
+            "sha256": row.sha256, "size_bytes": row.size_bytes, "paths": set(), "revisions": set()
+        })
+        item["paths"].add(row.asset_path)
+    linked = (
+        db.query(RevisionAsset, SceneRevision.revision_number)
+        .join(SceneRevision, RevisionAsset.revision_id == SceneRevision.id)
+        .filter(SceneRevision.scene_id == scene_id)
+        .all()
+    )
+    for link, revision_number in linked:
+        item = entries.setdefault(link.sha256, {
+            "sha256": link.sha256, "size_bytes": link.size_bytes, "paths": set(), "revisions": set()
+        })
+        item["paths"].add(link.asset_path)
+        item["revisions"].add(revision_number)
+
+    digests = sorted(entries)
+    selected = digests[body.offset:body.offset + body.limit]
+    report = verify_referenced_blobs(selected, storage.get_bytes)
+    status_by_digest = {}
+    for status_name in ("verified", "missing", "corrupt", "unavailable"):
+        for digest in report[status_name]:
+            status_by_digest[digest] = status_name
+
+    items = [
+        AssetIntegrityAuditItem(
+            sha256=digest,
+            size_bytes=entries[digest]["size_bytes"],
+            paths=sorted(entries[digest]["paths"]),
+            referenced_by_revisions=sorted(entries[digest]["revisions"]),
+            status=status_by_digest[digest],
+        )
+        for digest in selected
+    ]
+    return AssetIntegrityAuditOut(
+        scene_id=scene_id,
+        offset=body.offset,
+        limit=body.limit,
+        total_digests=len(digests),
+        checked_count=report["checked_count"],
+        verified_count=report["verified_count"],
+        missing_count=report["missing_count"],
+        corrupt_count=report["corrupt_count"],
+        unavailable_count=report["unavailable_count"],
+        has_more=body.offset + len(selected) < len(digests),
+        read_only=True,
+        deletion_performed=False,
+        assets=items,
     )
 
 
