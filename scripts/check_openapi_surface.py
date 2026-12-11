@@ -7,6 +7,20 @@ import json
 import sys
 from pathlib import Path
 
+REQUIRED_SECURITY_SCHEMES = {
+    "OwnerApiKey": {"type": "apiKey", "in": "header", "name": "X-API-Key"},
+    "OwnerBearer": {"type": "http", "scheme": "bearer"},
+    "ProvisioningKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-InRealm-Provisioning-Key",
+    },
+    "GatewayToken": {"type": "apiKey", "in": "header", "name": "X-InRealm-Gateway"},
+}
+OWNER_SECURITY = [{"OwnerApiKey": []}, {"OwnerBearer": []}]
+PROVISIONING_SECURITY = [{"ProvisioningKey": []}]
+GATEWAY_SECURITY = [{"GatewayToken": []}]
+
 REQUIRED_OPERATIONS = {
     "/api/v1/admin/owners": {"post"},
     "/api/v1/admin/owners/{credential_id}/revoke": {"post"},
@@ -58,7 +72,60 @@ def main() -> int:
             print(f"  - {operation}", file=sys.stderr)
         return 1
 
-    print(f"OpenAPI surface check passed ({len(REQUIRED_OPERATIONS)} required paths).")
+    schemes = document.get("components", {}).get("securitySchemes", {})
+    for name, expected in REQUIRED_SECURITY_SCHEMES.items():
+        actual = schemes.get(name, {})
+        for key, value in expected.items():
+            if actual.get(key) != value:
+                print(
+                    f"OpenAPI security scheme {name!r} must declare {key}={value!r}",
+                    file=sys.stderr,
+                )
+                return 1
+
+    for path, methods in REQUIRED_OPERATIONS.items():
+        for method in methods:
+            operation = paths[path][method]
+            expected_security = None
+            if path.startswith("/api/v1/admin/owners"):
+                expected_security = PROVISIONING_SECURITY
+            elif path == "/api/v1/sl/region-presence":
+                expected_security = GATEWAY_SECURITY
+            elif (
+                path.startswith("/api/v1/scenes")
+                or path.startswith("/api/v1/gateways")
+                or path.startswith("/api/v1/bindings")
+            ):
+                expected_security = OWNER_SECURITY
+
+            if expected_security is not None and operation.get("security") != expected_security:
+                print(
+                    f"OpenAPI security requirements are incorrect for {method.upper()} {path}",
+                    file=sys.stderr,
+                )
+                return 1
+
+            auth_headers = {
+                parameter.get("name", "").lower()
+                for parameter in operation.get("parameters", [])
+                if parameter.get("in") == "header"
+            } & {
+                "authorization",
+                "x-api-key",
+                "x-inrealm-provisioning-key",
+                "x-inrealm-gateway",
+            }
+            if auth_headers:
+                print(
+                    f"Authentication headers must be represented as security schemes, not optional parameters: {method.upper()} {path}",
+                    file=sys.stderr,
+                )
+                return 1
+
+    print(
+        f"OpenAPI surface and auth check passed "
+        f"({len(REQUIRED_OPERATIONS)} required paths, {len(REQUIRED_SECURITY_SCHEMES)} security schemes)."
+    )
     return 0
 
 
