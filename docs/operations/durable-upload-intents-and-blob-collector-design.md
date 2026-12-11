@@ -89,3 +89,21 @@ The collector must not rely on a prior orphan-audit report as authorization. It 
 ## Current implementation status
 
 Implemented on the migration branch: upload-intent schema/state helper; dedicated AUTOCOMMIT Engine connection for session-level PostgreSQL advisory locks with bounded lock wait; lock held across upload commits and object-store I/O; deterministic sorted multi-digest locking; upload, revision publish, and Scene duplication reference creation use the same lock protocol. SQLite deliberately does not provide distributed locking and is not evidence of production lock safety. PostgreSQL lock concurrency tests are included in CI. A lock-aware, bounded, read-only intent-backed orphan review is now implemented (`backend/app/services/blob_collector.py`, `scripts/report_intent_backed_orphans.py`). It rechecks both reference tables and active/recent intents while holding the shared digest lock, re-reads object bytes and independently verifies SHA-256, supports exclusive digest-cursor pagination to avoid repeatedly scanning only the first lexical page, and reports candidates without deleting anything. Upload tests now inject storage failure, DB commit failure after object write, and finalization interruption after Asset/quota plus `stored` have committed. The latter verifies the `stored` intent remains alongside the live Asset reference. Not implemented: destructive collector, hard process-kill/provider-failure drills, intent retention/pruning policy (intents are deliberately not pruned), and production/staging recovery drill. No automatic object deletion is enabled.
+
+
+## Stale upload-intent audit (report-only)
+
+Run `python scripts/audit_stale_upload_intents.py --stale-hours 24 --limit 100`
+to inspect old intent rows. The report is bounded and resumable with
+`--after-id`; it takes the same per-digest lock used by writers before
+rechecking current Asset and immutable RevisionAsset references and verifying
+the stored object's SHA-256.
+
+The report distinguishes stale `pending`/`stored` intents requiring
+reconciliation, referenced objects that must not be collected, failed intents
+with verified unreferenced objects, committed intents without a current
+reference, missing objects, and integrity/storage errors. These are diagnostic
+assessments only: the command does not change intent states, create references,
+or delete objects. A `committed` intent without a current Asset/RevisionAsset
+reference is not automatically proof of an orphan; it remains a manual-review
+case because historical evidence and concurrent lifecycle operations matter.
