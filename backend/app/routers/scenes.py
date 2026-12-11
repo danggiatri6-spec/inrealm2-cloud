@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..config import MAX_ASSET_BYTES
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
-from ..schemas import RevisionCompareOut, RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
+from ..schemas import RevisionCompareOut, RevisionCreate, RevisionOut, SceneAssetInventoryOut, SceneAssetOut, SceneCreate, SceneOut, SceneUpdate
 from ..security import new_opaque_id, require_owner
 from .. import storage
 from ..services.asset_quota import register_asset
@@ -200,6 +200,81 @@ def duplicate_scene(
         db.commit()
         db.refresh(copy)
         return _scene_out(copy)
+
+
+@router.get("/{scene_id}/assets", response_model=SceneAssetInventoryOut)
+def list_scene_assets(
+    scene_id: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> SceneAssetInventoryOut:
+    """List uploaded assets and immutable revision references for one owned Scene."""
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+
+    # Asset rows include uploads not yet used by a revision. RevisionAsset rows
+    # are the authoritative immutable history and are included independently
+    # so the inventory does not hide a historical reference if metadata drifted.
+    inventory: dict[tuple[str, str], dict] = {}
+    uploaded = (
+        db.query(Asset)
+        .filter(Asset.scene_id == scene_id)
+        .order_by(Asset.asset_path.asc(), Asset.created_at.desc(), Asset.id.desc())
+        .all()
+    )
+    for row in uploaded:
+        key = (row.asset_path, row.sha256)
+        entry = inventory.setdefault(key, {
+            "path": row.asset_path,
+            "sha256": row.sha256,
+            "size_bytes": row.size_bytes,
+            "media_type": row.media_type,
+            "uploaded_at": row.created_at,
+            "revision_numbers": set(),
+        })
+        if entry["uploaded_at"] is None or row.created_at > entry["uploaded_at"]:
+            entry["uploaded_at"] = row.created_at
+
+    referenced = (
+        db.query(RevisionAsset, SceneRevision.revision_number)
+        .join(SceneRevision, RevisionAsset.revision_id == SceneRevision.id)
+        .filter(SceneRevision.scene_id == scene_id)
+        .order_by(RevisionAsset.asset_path.asc(), SceneRevision.revision_number.asc())
+        .all()
+    )
+    for link, revision_number in referenced:
+        key = (link.asset_path, link.sha256)
+        entry = inventory.setdefault(key, {
+            "path": link.asset_path,
+            "sha256": link.sha256,
+            "size_bytes": link.size_bytes,
+            "media_type": link.media_type,
+            "uploaded_at": None,
+            "revision_numbers": set(),
+        })
+        entry["revision_numbers"].add(revision_number)
+
+    assets = [
+        SceneAssetOut(
+            path=entry["path"],
+            sha256=entry["sha256"],
+            size_bytes=entry["size_bytes"],
+            media_type=entry["media_type"],
+            uploaded_at=entry["uploaded_at"],
+            referenced_by_revisions=sorted(entry["revision_numbers"]),
+            referenced=bool(entry["revision_numbers"]),
+        )
+        for _, entry in sorted(inventory.items(), key=lambda item: (item[0][0], item[0][1]))
+    ]
+    referenced_count = sum(asset.referenced for asset in assets)
+    return SceneAssetInventoryOut(
+        scene_id=scene_id,
+        total_assets=len(assets),
+        referenced_assets=referenced_count,
+        unreferenced_assets=len(assets) - referenced_count,
+        assets=assets,
+    )
 
 
 @router.put("/{scene_id}/assets/{asset_path:path}")
