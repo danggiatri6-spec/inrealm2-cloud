@@ -64,3 +64,51 @@ def find_orphan_candidates(
         )
     candidates.sort(key=lambda row: row["sha256"])
     return candidates, unrecognized
+
+def verify_referenced_blobs(
+    digests: Iterable[str],
+    read_bytes,
+) -> dict:
+    """Verify referenced objects without mutating storage or database state.
+
+    The reader must return bytes or None for a missing object. Exceptions are
+    classified as unavailable and are deliberately not copied into the report,
+    because provider errors may contain sensitive endpoint or credential data.
+    """
+    verified: list[str] = []
+    missing: list[str] = []
+    corrupt: list[str] = []
+    unavailable: list[str] = []
+    unique_digests = sorted(set(digests))
+    for digest in unique_digests:
+        if not _SHA256_RE.fullmatch(digest):
+            corrupt.append(digest)
+            continue
+        try:
+            payload = read_bytes(digest)
+        except ValueError:
+            corrupt.append(digest)
+            continue
+        except Exception:
+            unavailable.append(digest)
+            continue
+        if payload is None:
+            missing.append(digest)
+            continue
+        import hashlib
+
+        if hashlib.sha256(payload).hexdigest() != digest:
+            corrupt.append(digest)
+        else:
+            verified.append(digest)
+    return {
+        "checked_count": len(unique_digests),
+        "verified_count": len(verified),
+        "missing_count": len(missing),
+        "corrupt_count": len(corrupt),
+        "unavailable_count": len(unavailable),
+        "verified": verified,
+        "missing": missing,
+        "corrupt": corrupt,
+        "unavailable": unavailable,
+    }
