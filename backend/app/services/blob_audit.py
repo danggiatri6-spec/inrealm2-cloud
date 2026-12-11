@@ -1,6 +1,7 @@
 """Read-only report of old content-addressed blobs with no database references."""
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Iterable
@@ -65,6 +66,7 @@ def find_orphan_candidates(
     candidates.sort(key=lambda row: row["sha256"])
     return candidates, unrecognized
 
+
 def verify_referenced_blobs(
     digests: Iterable[str],
     read_bytes,
@@ -95,8 +97,6 @@ def verify_referenced_blobs(
         if payload is None:
             missing.append(digest)
             continue
-        import hashlib
-
         if hashlib.sha256(payload).hexdigest() != digest:
             corrupt.append(digest)
         else:
