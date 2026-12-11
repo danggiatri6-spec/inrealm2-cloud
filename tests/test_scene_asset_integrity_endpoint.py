@@ -17,6 +17,27 @@ from backend.app.routers import scenes as scene_router
 from backend.app.schemas import AssetIntegrityAuditIn
 
 
+
+class InMemoryS3Body(io.BytesIO):
+    def close(self):
+        super().close()
+
+
+class InMemoryS3:
+    def __init__(self):
+        self.objects = {}
+
+    def put_object(self, Bucket, Key, Body, Metadata):
+        self.objects[(Bucket, Key)] = bytes(Body)
+
+    def get_object(self, Bucket, Key):
+        key = (Bucket, Key)
+        if key not in self.objects:
+            from botocore.exceptions import ClientError
+            raise ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        return {"Body": InMemoryS3Body(self.objects[key])}
+
+
 class SceneAssetIntegrityEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
         self.engine = create_engine("sqlite:///:memory:")
@@ -255,6 +276,31 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
             usage.used_bytes, usage.quota_bytes,
         )
         self.assertEqual(after, before)
+
+
+    def test_repair_uses_content_addressed_s3_adapter_end_to_end(self) -> None:
+        fake_s3 = InMemoryS3()
+        repair_bytes = b"missing object"
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router.storage, "STORAGE_BACKEND", "s3"
+        ), patch.object(
+            scene_router.storage, "S3_BUCKET", "inrealm-repair-test"
+        ), patch.object(
+            scene_router.storage, "_get_s3_client", return_value=fake_s3
+        ):
+            result = asyncio.run(scene_router.repair_referenced_asset(
+                "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                "owner-a", self.db,
+                UploadFile(filename="missing.glb", file=io.BytesIO(repair_bytes)),
+            ))
+            self.assertEqual(
+                scene_router.storage.get_bytes(self.missing_digest), repair_bytes
+            )
+        self.assertTrue(result.restored)
+        self.assertEqual(
+            fake_s3.objects[("inrealm-repair-test", scene_router.storage.storage_key(self.missing_digest))],
+            repair_bytes,
+        )
 
 if __name__ == "__main__":
     unittest.main()
