@@ -22,11 +22,18 @@ sys.path.insert(0, str(BACKEND))
 def build_document() -> str:
     # Importing the application reads configuration and creates its local data
     # directory. Keep export/check side effects isolated from the working tree.
+    previous_data_dir = os.environ.get("INREALM_DATA_DIR")
     with tempfile.TemporaryDirectory(prefix="inrealm-openapi-") as temp_dir:
-        os.environ.setdefault("INREALM_DATA_DIR", temp_dir)
-        from app.main import app
+        os.environ["INREALM_DATA_DIR"] = temp_dir
+        try:
+            from app.main import app
 
-        document = app.openapi()
+            document = app.openapi()
+        finally:
+            if previous_data_dir is None:
+                os.environ.pop("INREALM_DATA_DIR", None)
+            else:
+                os.environ["INREALM_DATA_DIR"] = previous_data_dir
     return json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
 
 
