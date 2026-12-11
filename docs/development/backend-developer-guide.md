@@ -12,7 +12,9 @@ The Cloud service is the authority for:
 - SL region-presence handoff and rate limiting;
 - persistence, schema migrations, health/readiness and maintenance/audit tasks.
 
-The Owner Console can use the read-only `GET /api/v1/scenes/{scene_id}/assets` inventory to show uploaded content and revision references. It must not infer object-store integrity from that metadata response; storage presence and digest verification belong to the blob audit/reconciliation services. No asset deletion is exposed while immutable revision references remain a retention constraint.\n\nThe Viewer is a separate public client. It receives only a one-time visitor ticket and the exact asset grants authorized for that preview. It must never receive owner/provisioning/gateway credentials. The LSL script is a gateway client; it is not the authority for Scene ownership or visitor authorization.
+The Owner Console can use the read-only `GET /api/v1/scenes/{scene_id}/assets` inventory to show uploaded content and revision references. It must not infer object-store integrity from that metadata response; storage presence and digest verification belong to the blob audit/reconciliation services. No asset deletion is exposed while immutable revision references remain a retention constraint.
+
+The Viewer is a separate public client. It receives only a one-time visitor ticket and the exact asset grants authorized for that preview. It must never receive owner/provisioning/gateway credentials. The LSL script is a gateway client; it is not the authority for Scene ownership or visitor authorization.
 
 ## 2. Runtime composition
 
