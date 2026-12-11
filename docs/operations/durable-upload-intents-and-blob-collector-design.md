@@ -104,6 +104,6 @@ reconciliation, referenced objects that must not be collected, failed intents
 with verified unreferenced objects, committed intents without a current
 reference, missing objects, and integrity/storage errors. These are diagnostic
 assessments only: the command does not change intent states, create references,
-or delete objects. A `committed` intent without a current Asset/RevisionAsset
+or delete objects. Tests explicitly cover immutable `revision_assets` references even without a current `assets` row, missing objects, and hash-mismatched objects. Missing or corrupt bytes remain review cases and are never classified as safe deletion candidates. A `committed` intent without a current Asset/RevisionAsset
 reference is not automatically proof of an orphan; it remains a manual-review
 case because historical evidence and concurrent lifecycle operations matter.
