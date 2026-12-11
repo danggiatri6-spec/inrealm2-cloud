@@ -13,7 +13,7 @@ from .. import storage
 from ..config import ASSET_GRANT_TTL, PUBLIC_BASE_URL
 from ..database import get_db
 from ..models import AssetGrant, GatewayCredential, PreviewTicket, RevisionAsset, Scene, SceneRevision
-from ..schemas import PreviewBootstrap
+from ..schemas import AssetGrantOut, PreviewBootstrap
 from ..security import hash_token, new_opaque_id
 
 router = APIRouter(tags=["preview"])
@@ -65,7 +65,7 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
         raise HTTPException(status_code=404, detail="Revision not found")
 
     links = db.query(RevisionAsset).filter(RevisionAsset.revision_id == rev.id).all()
-    assets: list[dict[str, str]] = []
+    assets: list[AssetGrantOut] = []
     for link in links:
         raw_grant = new_opaque_id("gr_", 20)
         db.add(
@@ -81,12 +81,12 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
             )
         )
         assets.append(
-            {
-                "path": link.asset_path,
-                "sha256": link.sha256,
-                "url": f"{PUBLIC_BASE_URL}/api/v1/delivery/assets/{raw_grant}",
-                "media_type": link.media_type,
-            }
+            AssetGrantOut(
+                path=link.asset_path,
+                sha256=link.sha256,
+                url=f"{PUBLIC_BASE_URL}/api/v1/delivery/assets/{raw_grant}",
+                media_type=link.media_type,
+            )
         )
 
     # Atomically claim the ticket. Concurrent requests can only redeem it once.
