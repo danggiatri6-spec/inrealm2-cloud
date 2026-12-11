@@ -415,7 +415,18 @@ def audit_scene_asset_integrity(
     )
 
 
-@router.post("/{scene_id}/assets/repair/{asset_path:path}", response_model=AssetRepairOut)
+@router.post(
+    "/{scene_id}/assets/repair/{asset_path:path}",
+    response_model=AssetRepairOut,
+    responses={
+        401: {"description": "Owner authentication required"},
+        404: {"description": "Scene or immutable revision asset reference not found"},
+        413: {"description": "Uploaded asset exceeds the configured size limit"},
+        422: {"description": "Uploaded bytes do not match immutable revision metadata"},
+        429: {"description": "Owner/Scene repair rate limit exceeded"},
+        503: {"description": "Storage could not verify the restored object"},
+    },
+)
 async def repair_referenced_asset(
     scene_id: str,
     asset_path: str,
