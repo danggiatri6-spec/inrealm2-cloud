@@ -96,13 +96,26 @@ class SceneAssetOut(BaseModel):
     uploaded_at: datetime | None = None
     referenced_by_revisions: list[int]
     referenced: bool
+    current_revision_referenced: bool
+
+
+class SceneManifestAssetReference(BaseModel):
+    path: str
+    sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    revision_linked: bool
+    upload_metadata_present: bool
 
 
 class SceneAssetInventoryOut(BaseModel):
     scene_id: str
+    current_revision: int
     total_assets: int
     referenced_assets: int
     unreferenced_assets: int
+    manifest_references: list[SceneManifestAssetReference]
+    manifest_missing_revision_links: list[str]
+    manifest_missing_metadata_assets: list[str]
+    manifest_validation_error: str | None = None
     assets: list[SceneAssetOut]
 
 
