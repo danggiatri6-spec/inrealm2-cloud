@@ -94,20 +94,21 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
         from contextlib import nullcontext
         before_assets = self.db.query(Asset).count()
         before_links = self.db.query(RevisionAsset).count()
+        repair_bytes = b"missing object"
         with patch.object(scene_router, "check_rate_scopes"), patch.object(
             scene_router, "digest_lock", return_value=nullcontext()
-        ), patch.object(scene_router.storage, "put_bytes", return_value=self.valid_digest) as writer, patch.object(
-            scene_router.storage, "get_bytes", return_value=self.valid
+        ), patch.object(scene_router.storage, "put_bytes", return_value=self.missing_digest) as writer, patch.object(
+            scene_router.storage, "get_bytes", return_value=repair_bytes
         ):
             result = asyncio.run(scene_router.repair_referenced_asset(
                 "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
                 "owner-a", self.db,
-                UploadFile(filename="missing.glb", file=io.BytesIO(self.valid)),
+                UploadFile(filename="missing.glb", file=io.BytesIO(repair_bytes)),
             ))
         self.assertTrue(result.restored)
         self.assertFalse(result.history_modified)
         self.assertFalse(result.quota_modified)
-        writer.assert_called_once_with(self.valid)
+        writer.assert_called_once_with(repair_bytes)
         self.assertEqual(self.db.query(Asset).count(), before_assets)
         self.assertEqual(self.db.query(RevisionAsset).count(), before_links)
 
