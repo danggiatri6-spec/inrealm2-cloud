@@ -43,13 +43,52 @@ PUBLIC_VIEWER_BASE_URL = os.getenv(
     "http://127.0.0.1:3000",
 ).rstrip("/")
 
+
+def _require_https_origin(value: str, setting: str) -> None:
+    """Require a bare HTTPS origin for URLs used to construct public links."""
+    try:
+        parsed = urlsplit(value)
+        # Accessing .port also validates malformed/out-of-range port values.
+        _ = parsed.port
+    except ValueError as exc:
+        raise RuntimeError(f"{setting} must be a valid HTTPS origin") from exc
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError(f"{setting} must be a bare HTTPS origin without credentials, path, query, or fragment")
+
+
+def _require_https_cors_origin(value: str) -> None:
+    """CORS Origin values are scheme + authority only; paths are never valid."""
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError as exc:
+        raise RuntimeError("INREALM_CORS_ORIGINS must contain valid HTTPS origins") from exc
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise RuntimeError("INREALM_CORS_ORIGINS must contain exact HTTPS origins without credentials, paths, queries, or fragments")
+
 if APP_ENV == "production":
     if not os.getenv("INREALM_PUBLIC_BASE_URL") or not os.getenv("INREALM_VIEWER_BASE_URL"):
         raise RuntimeError(
             "INREALM_PUBLIC_BASE_URL and INREALM_VIEWER_BASE_URL must be explicitly set in production"
         )
-    if not PUBLIC_BASE_URL.startswith("https://") or not PUBLIC_VIEWER_BASE_URL.startswith("https://"):
-        raise RuntimeError("Cloud API and Viewer public URLs must use HTTPS in production")
+    _require_https_origin(PUBLIC_BASE_URL, "INREALM_PUBLIC_BASE_URL")
+    _require_https_origin(PUBLIC_VIEWER_BASE_URL, "INREALM_VIEWER_BASE_URL")
 
 CORS_ALLOWED_ORIGINS = [
     origin.strip()
@@ -62,8 +101,8 @@ CORS_ALLOWED_ORIGINS = [
 if APP_ENV == "production":
     if not os.getenv("INREALM_CORS_ORIGINS") or not CORS_ALLOWED_ORIGINS:
         raise RuntimeError("INREALM_CORS_ORIGINS must be explicitly set in production")
-    if any(not origin.startswith("https://") for origin in CORS_ALLOWED_ORIGINS):
-        raise RuntimeError("All production CORS origins must use HTTPS")
+    for origin in CORS_ALLOWED_ORIGINS:
+        _require_https_cors_origin(origin)
 
 PREVIEW_TICKET_TTL = int(os.getenv("INREALM_PREVIEW_TICKET_TTL", "300"))
 ASSET_GRANT_TTL = int(os.getenv("INREALM_ASSET_GRANT_TTL", "300"))
