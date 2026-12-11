@@ -177,3 +177,32 @@ class PreviewBootstrap(BaseModel):
     title: str
     manifest: dict[str, Any]
     assets: list[AssetGrantOut]
+
+
+class AssetIntegrityAuditIn(BaseModel):
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=50)
+
+
+class AssetIntegrityAuditItem(BaseModel):
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int
+    paths: list[str]
+    referenced_by_revisions: list[int]
+    status: str = Field(pattern=r"^(verified|missing|corrupt|unavailable)$")
+
+
+class AssetIntegrityAuditOut(BaseModel):
+    scene_id: str
+    offset: int
+    limit: int
+    total_digests: int
+    checked_count: int
+    verified_count: int
+    missing_count: int
+    corrupt_count: int
+    unavailable_count: int
+    has_more: bool
+    read_only: bool
+    deletion_performed: bool
+    assets: list[AssetIntegrityAuditItem]
