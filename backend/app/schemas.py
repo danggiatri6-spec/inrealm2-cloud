@@ -92,6 +92,10 @@ class BindingCreate(BaseModel):
     enabled: bool = True
 
 
+class BindingUpdate(BaseModel):
+    enabled: bool
+
+
 class BindingOut(BaseModel):
     id: int
     gateway_id: str
