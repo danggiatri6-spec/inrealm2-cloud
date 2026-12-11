@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
-from backend.app.models import Asset, BlobUploadIntent, Scene
+from backend.app.models import Asset, BlobUploadIntent, RevisionAsset, Scene, SceneRevision
 from backend.app.services.upload_intent_audit import report_stale_upload_intents
 
 
