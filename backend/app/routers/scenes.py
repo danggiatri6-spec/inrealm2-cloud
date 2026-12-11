@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..config import MAX_ASSET_BYTES
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
-from ..schemas import AssetIntegrityAuditIn, AssetIntegrityAuditOut, AssetIntegrityAuditItem, RevisionCompareOut, RevisionCreate, RevisionOut, SceneAssetInventoryOut, SceneAssetOut, SceneCreate, SceneOut, SceneUpdate
+from ..schemas import AssetIntegrityAuditIn, AssetIntegrityAuditOut, AssetIntegrityAuditItem, AssetRepairOut, RevisionCompareOut, RevisionCreate, RevisionOut, SceneAssetInventoryOut, SceneAssetOut, SceneCreate, SceneOut, SceneUpdate
 from ..security import new_opaque_id, require_owner
 from .. import storage
 from ..services.asset_quota import register_asset
