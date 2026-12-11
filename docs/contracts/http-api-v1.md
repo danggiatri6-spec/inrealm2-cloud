@@ -29,8 +29,11 @@ Owner credentials are tenant-scoped. Cloud must verify that the referenced Scene
 | `PATCH /api/v1/scenes/{scene_id}` | Owner | `SceneUpdate` JSON | 200 `SceneOut` | Update title, description, visibility or status |
 | `POST /api/v1/scenes/{scene_id}/duplicate` | Owner | No body | 201 `SceneOut` | Duplicate Scene and its current immutable revision/assets |
 | `PUT /api/v1/scenes/{scene_id}/assets/{asset_path}` | Owner | Multipart field `file` | 200 JSON asset metadata | Upload/replace a Scene asset at a normalized relative path |
-| `POST /api/v1/scenes/{scene_id}/revisions` | Owner | `RevisionCreate` JSON | 201 `RevisionOut` | Validate manifest and create immutable revision |\n| `GET /api/v1/scenes/{scene_id}/revisions` | Owner | None | 200 array of `RevisionOut` | List immutable revision history, newest first |
-| `GET /api/v1/scenes/{scene_id}/revisions/{revision_number}` | Owner | None | 200 `RevisionOut` | Read an immutable revision |\n| `POST /api/v1/scenes/{scene_id}/revisions/{revision_number}/restore` | Owner | No body | 201 `RevisionOut` | Restore a historical revision by creating a new immutable revision |
+| `POST /api/v1/scenes/{scene_id}/revisions` | Owner | `RevisionCreate` JSON | 201 `RevisionOut` | Validate manifest and create immutable revision |
+| `GET /api/v1/scenes/{scene_id}/revisions` | Owner | None | 200 array of `RevisionOut` | List immutable revision history, newest first |
+| `GET /api/v1/scenes/{scene_id}/revisions/{revision_number}` | Owner | None | 200 `RevisionOut` | Read an immutable revision |
+| `GET /api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}` | Owner | None | 200 `RevisionCompareOut` | Compare manifest paths and immutable asset digests |
+| `POST /api/v1/scenes/{scene_id}/revisions/{revision_number}/restore` | Owner | No body | 201 `RevisionOut` | Restore a historical revision by creating a new immutable revision |
 | `POST /api/v1/gateways` | Owner | `GatewayCreate` JSON | 201 `GatewayOut` | Create gateway; token appears only in this response |
 | `GET /api/v1/gateways` | Owner | None | 200 array of `GatewayOut` | List owned gateways; token is null |
 | `POST /api/v1/gateways/{gateway_id}/revoke` | Owner | No body | 200 `GatewayOut` | Revoke gateway; token is null |
@@ -76,7 +79,7 @@ This inventory is based on the current route modules. Exact validation details a
 
 `RevisionCreate`: JSON object with required `manifest` object.
 
-`RevisionOut`: `scene_id`, `revision_number`, `manifest` object, `created_at`.
+`RevisionOut`: `scene_id`, `revision_number`, `manifest` object, `created_at`.\n\n`RevisionCompareOut`: `scene_id`, `from_revision`, `to_revision`, `manifest_changed_paths` (JSON Pointer paths), and `assets_added`, `assets_removed`, `assets_changed` arrays. Each asset change includes the logical `path` and applicable `from_sha256` / `to_sha256`. Object members are compared recursively; arrays are reported as one changed JSON Pointer path to avoid implying semantic ordering rules that the manifest schema does not define. The comparison is read-only and tenant-scoped.
 
 The manifest is validated by the shared Scene Pack v1 validator. Every referenced asset must exist for the Scene. Model assets are additionally checked for self-contained glTF/GLB content at revision creation. The revision stores an immutable manifest and immutable path-to-digest asset links. `GET /scenes/{scene_id}/revisions` returns the history newest first. Restore never rewrites or moves the current revision pointer backwards: it validates the selected historical manifest and its exact immutable asset snapshot, confirms referenced bytes still exist (and revalidates model payloads), then creates a new revision number with copied historical digest links. For example, restoring revision 2 when the current revision is 5 creates revision 6; revisions 2–5 remain unchanged. A missing/corrupt historical asset prevents restore.
 
@@ -100,7 +103,11 @@ Do not assume a successful upload automatically publishes a revision. Upload and
 
 `BindingCreate`: `gateway_id`, `scene_id`, `region_name` (default empty), `region_corner` (default empty), `enabled` (default true).
 
-`BindingUpdate`: required boolean `enabled`; this endpoint intentionally changes only activation state, not the Gateway, Scene or region identity.\n\n`BindingOut`: `id`, `gateway_id`, `scene_id`, `region_name`, `region_corner`, `enabled`.\n\n`PATCH /bindings/{binding_id}` and `DELETE /bindings/{binding_id}` resolve ownership through the associated Gateway and return 404 for both missing and foreign-tenant bindings. Disabling a binding prevents future SL presence handoffs but does not revoke already-issued preview tickets or asset grants; those remain governed by their normal expiry and Gateway/Scene authorization checks. Deleting a binding has the same forward-only effect. Revoke the Gateway when immediate invalidation of its outstanding tickets and grants is required.
+`BindingUpdate`: required boolean `enabled`; this endpoint intentionally changes only activation state, not the Gateway, Scene or region identity.
+
+`BindingOut`: `id`, `gateway_id`, `scene_id`, `region_name`, `region_corner`, `enabled`.
+
+`PATCH /bindings/{binding_id}` and `DELETE /bindings/{binding_id}` resolve ownership through the associated Gateway and return 404 for both missing and foreign-tenant bindings. Disabling a binding prevents future SL presence handoffs but does not revoke already-issued preview tickets or asset grants; those remain governed by their normal expiry and Gateway/Scene authorization checks. Deleting a binding has the same forward-only effect. Revoke the Gateway when immediate invalidation of its outstanding tickets and grants is required.
 
 The current region matcher considers only enabled bindings for the authenticated Gateway. A non-empty `region_name` must match the request's region name case-insensitively after trimming whitespace; an empty name is a wildcard. A non-empty `region_corner` must match the request corner; an empty corner is a wildcard. Vector-like corners such as `<x,y,z>` are parsed numerically and rounded to three decimal places before comparison. If multiple bindings match, the most specific match (name plus corner before name-only before fully wildcard) wins; ties use the greatest binding ID. Prefer explicit name and corner values for production SL mappings rather than wildcard bindings.
 
@@ -189,7 +196,8 @@ See the [Viewer developer guide](https://github.com/danggiatri6-spec/inrealm2/bl
 The current implementation/documentation still needs:
 - a generated, versioned OpenAPI artifact and CI drift check;
 - stable machine-readable error codes/request IDs across all exception paths (the `ErrorEnvelope` schema exists but is not yet uniformly emitted);
-- explicit pagination and filtering conventions for growing owner lists;\n- a richer visual revision diff and a dedicated restore preview/confirmation UI;
+- explicit pagination and filtering conventions for growing owner lists;
+- a richer visual revision diff and a dedicated restore preview/confirmation UI;
 - an owner-facing API for editing binding region identity and gateway token rotation; enable/disable and deletion are now implemented.
 - browser E2E tests against independently deployed HTTPS Viewer and Cloud origins.
 
@@ -201,7 +209,7 @@ FastAPI serves the live OpenAPI document at `/openapi.json` (Swagger UI is at `/
 python scripts/export_openapi.py
 ```
 
-This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI exports the live schema as a 14-day workflow artifact and checks all 18 documented API route paths plus the four authentication security schemes and their per-operation assignments with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
+This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI exports the live schema as a 14-day workflow artifact and checks all 19 documented API route paths plus the four authentication security schemes and their per-operation assignments with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
 
 ```bash
 python scripts/export_openapi.py --check
