@@ -28,6 +28,7 @@ Owner credentials are tenant-scoped. Cloud must verify that the referenced Scene
 | `GET /api/v1/scenes/{scene_id}` | Owner | None | 200 `SceneOut` | Read one owned Scene |
 | `PATCH /api/v1/scenes/{scene_id}` | Owner | `SceneUpdate` JSON | 200 `SceneOut` | Update title, description, visibility or status |
 | `POST /api/v1/scenes/{scene_id}/duplicate` | Owner | No body | 201 `SceneOut` | Duplicate Scene and its current immutable revision/assets |
+| `GET /api/v1/scenes/{scene_id}/assets` | Owner | None | 200 `SceneAssetInventoryOut` | List Scene assets and immutable revision references; read-only |
 | `PUT /api/v1/scenes/{scene_id}/assets/{asset_path}` | Owner | Multipart field `file` | 200 JSON asset metadata | Upload/replace a Scene asset at a normalized relative path |
 | `POST /api/v1/scenes/{scene_id}/revisions` | Owner | `RevisionCreate` JSON | 201 `RevisionOut` | Validate manifest and create immutable revision |
 | `GET /api/v1/scenes/{scene_id}/revisions` | Owner | None | 200 array of `RevisionOut` | List immutable revision history, newest first |
@@ -85,7 +86,15 @@ This inventory is based on the current route modules. Exact validation details a
 
 The manifest is validated by the shared Scene Pack v1 validator. Every referenced asset must exist for the Scene. Model assets are additionally checked for self-contained glTF/GLB content at revision creation. The revision stores an immutable manifest and immutable path-to-digest asset links. `GET /scenes/{scene_id}/revisions` returns the history newest first. Restore never rewrites or moves the current revision pointer backwards: it validates the selected historical manifest and its exact immutable asset snapshot, confirms referenced bytes still exist (and revalidates model payloads), then creates a new revision number with copied historical digest links. For example, restoring revision 2 when the current revision is 5 creates revision 6; revisions 2–5 remain unchanged. A missing/corrupt historical asset prevents restore.
 
-### 3.4 Asset upload
+### 3.4 Asset inventory
+
+`GET /scenes/{scene_id}/assets` returns an owner-scoped, read-only inventory. Each entry includes the logical path, SHA-256 digest, byte size, media type, nullable upload timestamp, and the revision numbers that reference that exact path/digest pair. The response also reports total, referenced and unreferenced asset counts.
+
+The inventory is the union of uploaded `Asset` metadata and immutable `RevisionAsset` links. This means a historical revision link remains visible even if its corresponding upload metadata row is absent. An asset is considered referenced if at least one immutable revision link points to the exact digest. An upload not yet included in any revision is reported as unreferenced; this is informational only and does not mean its object is safe to delete.
+
+The endpoint deliberately does not claim that the object-store bytes currently exist or pass digest verification. Use the separate read-only blob audit/reconciliation tools for storage-integrity status. No asset-delete endpoint is provided: historical revisions may still depend on a digest even when the current manifest no longer references it.
+
+### 3.5 Asset upload
 
 Request is `multipart/form-data` with one file field named `file`. The asset path is part of the URL. The server:
 - rejects absolute paths, backslashes, NUL, empty segments, `.` and `..`;
@@ -97,7 +106,7 @@ Request is `multipart/form-data` with one file field named `file`. The asset pat
 
 Do not assume a successful upload automatically publishes a revision. Upload and immutable revision creation are separate calls.
 
-### 3.5 Gateway and binding
+### 3.6 Gateway and binding
 
 `GatewayCreate`: `label` optional, default empty, max 160 characters.
 
@@ -113,7 +122,7 @@ Do not assume a successful upload automatically publishes a revision. Upload and
 
 The current region matcher considers only enabled bindings for the authenticated Gateway. A non-empty `region_name` must match the request's region name case-insensitively after trimming whitespace; an empty name is a wildcard. A non-empty `region_corner` must match the request corner; an empty corner is a wildcard. Vector-like corners such as `<x,y,z>` are parsed numerically and rounded to three decimal places before comparison. If multiple bindings match, the most specific match (name plus corner before name-only before fully wildcard) wins; ties use the greatest binding ID. Prefer explicit name and corner values for production SL mappings rather than wildcard bindings.
 
-### 3.6 SL region presence
+### 3.7 SL region presence
 
 `RegionPresenceRequest`:
 - `region_name`: string.
@@ -127,7 +136,7 @@ Authentication uses `X-InRealm-Gateway`. The authenticated Gateway identity come
 
 The avatar identifier is hashed for rate-limit scoping and ticket persistence; it is not an owner credential. The response echoes the supplied avatar ID for gateway-side correlation.
 
-### 3.7 Preview bootstrap
+### 3.8 Preview bootstrap
 
 `PreviewBootstrap`:
 - `scene_id`
@@ -138,7 +147,7 @@ The avatar identifier is hashed for rate-limit scoping and ticket persistence; i
 
 Ticket redemption is single-use and re-checks that the Scene is still published and has `unlisted` or `public` visibility. A ticket is not a permanent share permission.
 
-### 3.8 Asset delivery
+### 3.9 Asset delivery
 
 Returns raw bytes, not JSON. Response headers include:
 - `Cache-Control: private, no-store`
