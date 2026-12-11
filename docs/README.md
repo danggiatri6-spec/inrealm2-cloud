@@ -18,7 +18,7 @@ This repository owns the Cloud backend implementation and operational documentat
 
 - Backend behavior is defined by the implementation and its tests in this repository.
 - Shared API and manifest compatibility is described by the contract documents. Update contracts when behavior changes.
-- Viewer implementation and browser deployment details live in the [Viewer repository](https://github.com/danggiatri6-spec/inrealm2), including its [developer guide](https://github.com/danggiatri6-spec/inrealm2/blob/main/docs/viewer/developer-guide.md).
+- Viewer implementation and browser deployment details live in the [Viewer repository](https://github.com/danggiatri6-spec/inrealm2), including its [developer guide](https://github.com/danggiatri6-spec/inrealm2/blob/fix/viewer-cloud-api-origin/docs/viewer/developer-guide.md).
 - Never put owner API keys, provisioning keys, gateway tokens, object-store credentials or customer data in public source, logs or Viewer assets.
 
 ## Status discipline
