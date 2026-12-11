@@ -71,7 +71,11 @@ def main() -> int:
 
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(expected, encoding="utf-8", newline="\n")
-    print(f"Wrote {output.relative_to(ROOT)}")
+    try:
+        display_path = output.relative_to(ROOT)
+    except ValueError:
+        display_path = output
+    print(f"Wrote {display_path}")
     return 0
 
 
