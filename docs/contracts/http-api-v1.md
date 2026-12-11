@@ -100,6 +100,8 @@ Do not assume a successful upload automatically publishes a revision. Upload and
 
 `BindingOut`: `id`, `gateway_id`, `scene_id`, `region_name`, `region_corner`, `enabled`.
 
+The current region matcher considers only enabled bindings for the authenticated Gateway. A non-empty `region_name` must match the request's region name case-insensitively after trimming whitespace; an empty name is a wildcard. A non-empty `region_corner` must match the request corner; an empty corner is a wildcard. Vector-like corners such as `<x,y,z>` are parsed numerically and rounded to three decimal places before comparison. If multiple bindings match, the most specific match (name plus corner before name-only before fully wildcard) wins; ties use the greatest binding ID. Prefer explicit name and corner values for production SL mappings rather than wildcard bindings.
+
 ### 3.6 SL region presence
 
 `RegionPresenceRequest`:
@@ -108,7 +110,7 @@ Do not assume a successful upload automatically publishes a revision. Upload and
 - `gateway_owner_id`: string.
 - `avatar_id`: string.
 
-Authentication uses `X-InRealm-Gateway`. The Cloud resolves the gateway's enabled region binding, confirms owner consistency, requires a published Scene with `unlisted` or `public` visibility and a current revision, then creates a short-lived one-time ticket.
+Authentication uses `X-InRealm-Gateway`. The authenticated Gateway identity comes from the credential, not from caller-supplied owner data. The current handler does not use `gateway_owner_id` as an authorization input; it enforces tenant consistency by checking that the selected Scene's `owner_id` equals the authenticated Gateway's `owner_id`. It resolves an enabled region binding, requires a published Scene with `unlisted` or `public` visibility and a current revision (`current_revision >= 1`), then creates a short-lived one-time ticket.
 
 `RegionPresenceResponse`: `avatar_id`, `url` (Viewer handoff URL).
 
@@ -188,7 +190,6 @@ The current implementation/documentation still needs:
 - explicit pagination and filtering conventions for growing owner lists;
 - an owner-facing API for updating/deleting bindings and gateway rotation (not currently present in this route inventory);
 - browser E2E tests against independently deployed HTTPS Viewer and Cloud origins.
-
 
 ## 8. Machine-readable contract and drift control
 
