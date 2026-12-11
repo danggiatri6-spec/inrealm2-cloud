@@ -256,6 +256,41 @@ class RevisionManagementApiTests(unittest.TestCase):
         by_digest = {row["sha256"]: row for row in data["assets"]}
         self.assertTrue(by_digest[self.digest]["current_revision_referenced"])
 
+    def test_asset_inventory_reports_missing_upload_metadata_for_manifest_revision_link(self) -> None:
+        with self.Session() as db:
+            current = (
+                db.query(SceneRevision)
+                .filter_by(scene_id=self.scene_id, revision_number=2)
+                .one()
+            )
+            current.manifest_json = json.dumps(self.manifest_v1)
+            db.flush()
+            db.add(RevisionAsset(
+                revision_id=current.id,
+                asset_path="assets/models/cube.glb",
+                sha256=self.digest,
+                size_bytes=len(self.glb),
+                media_type="model/gltf-binary",
+            ))
+            db.commit()
+
+        response = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/assets",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["manifest_missing_revision_links"], [])
+        self.assertEqual(
+            data["manifest_missing_metadata_assets"],
+            ["assets/models/cube.glb"],
+        )
+        self.assertEqual(
+            data["manifest_references"][0]["revision_linked"],
+            True,
+        )
+        self.assertFalse(data["manifest_references"][0]["upload_metadata_present"])
+
     def test_asset_inventory_includes_historical_link_even_without_asset_metadata_row(self) -> None:
         response = self.client.get(
             f"/api/v1/scenes/{self.scene_id}/assets",
