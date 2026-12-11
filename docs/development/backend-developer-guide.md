@@ -167,3 +167,12 @@ A passing test suite is necessary but not sufficient. The current migration stil
 ## Owner-scoped asset integrity audit
 
 The Owner API exposes `POST /api/v1/scenes/{scene_id}/assets/integrity-audit`. Request JSON accepts `offset` (default 0) and `limit` (default 50, maximum 50). The endpoint first resolves the Scene under the authenticated Owner ID, then rate-limits by Owner+Scene and checks a sorted page of distinct SHA-256 values referenced by that Scene's Asset and RevisionAsset rows. It reads actual object bytes through the configured storage adapter and verifies the digest. Results include per-digest paths, referencing revision numbers and one of four states: verified, missing, corrupt, unavailable. The endpoint is read-only; it does not modify the database or storage. Do not interpret unavailable as missing. Use bounded pages for large Scenes.
+
+
+## Owner-scoped immutable asset repair
+
+The Owner API exposes `POST /api/v1/scenes/{scene_id}/assets/repair/{asset_path}?revision_number=N&sha256=...` as a guarded recovery operation. The request must include the replacement file as multipart field `file`. Cloud verifies that the authenticated Owner owns the Scene and that the exact path + revision number + SHA-256 tuple exists in immutable `RevisionAsset` history. It then checks the uploaded byte count against the historical metadata and recomputes SHA-256 before acquiring the digest lock and writing the content-addressed object. Cloud reads the object back and verifies the exact bytes after the write.
+
+This operation does not create or update `Asset`, `RevisionAsset`, Scene Revision, or quota rows. It cannot repair an arbitrary path or substitute new content into an old revision. A size/hash mismatch is rejected before storage is touched. Repair is rate-limited to two attempts per Owner+Scene per minute. If post-write verification fails, the endpoint returns an error and requires operator investigation; do not treat the write as accepted.
+
+The Owner Console requires an operator to enter the historical path, revision number and expected digest, select the exact file, and confirm the operation. After a successful response it reruns the read-only audit and refreshes the asset inventory. This is not an automated repair queue and it does not authorize deletion of any object.
