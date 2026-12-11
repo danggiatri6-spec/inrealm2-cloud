@@ -124,6 +124,35 @@ class ReportOnlyBlobCollectorTests(unittest.TestCase):
             result = report_intent_backed_orphans(self.db, now=self.now, after_digest=first)
         self.assertEqual([entry["sha256"] for entry in result], [second])
 
+    def test_expired_pending_intent_with_no_object_reports_missing_object(self) -> None:
+        digest = "4" * 64
+        self.add_intent(digest, state="pending")
+        with patch("backend.app.services.blob_collector.storage.get_bytes", return_value=None) as read:
+            result = report_intent_backed_orphans(self.db, now=self.now)
+        self.assertEqual(result, [{"sha256": digest, "status": "object_missing"}])
+        read.assert_called_once_with(digest)
+
+    def test_expired_pending_intent_with_written_object_reports_review_candidate(self) -> None:
+        import hashlib
+        digest = hashlib.sha256(b"data").hexdigest()
+        self.add_intent(digest, state="pending")
+        with patch("backend.app.services.blob_collector.storage.get_bytes", return_value=b"data"):
+            result = report_intent_backed_orphans(self.db, now=self.now)
+        self.assertEqual(result[0]["status"], "orphan_candidate")
+
+    def test_expired_stored_intent_with_live_asset_is_referenced(self) -> None:
+        digest = "5" * 64
+        self.add_intent(digest, state="stored")
+        self.db.add(Asset(
+            scene_id="scene-a", asset_path="a.glb", sha256=digest,
+            size_bytes=4, media_type="model/gltf-binary",
+        ))
+        self.db.commit()
+        with patch("backend.app.services.blob_collector.storage.get_bytes") as read:
+            result = report_intent_backed_orphans(self.db, now=self.now)
+        self.assertEqual(result, [{"sha256": digest, "status": "referenced"}])
+        read.assert_not_called()
+
     def test_invalid_after_digest_is_rejected(self) -> None:
         with self.assertRaises(ValueError):
             report_intent_backed_orphans(self.db, now=self.now, after_digest="not-a-digest")
