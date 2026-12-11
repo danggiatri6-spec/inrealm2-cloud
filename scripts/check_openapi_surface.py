@@ -107,6 +107,37 @@ def main() -> int:
         print("AssetGrantOut.sha256 must declare the 64-character lowercase hex pattern", file=sys.stderr)
         return 1
 
+    required_error_responses = {
+        ("POST", "/api/v1/admin/owners"): {"401", "503"},
+        ("POST", "/api/v1/admin/owners/{credential_id}/revoke"): {"401", "404", "503"},
+        ("GET", "/api/v1/scenes/{scene_id}"): {"401", "404"},
+        ("PATCH", "/api/v1/scenes/{scene_id}"): {"401", "404"},
+        ("POST", "/api/v1/scenes/{scene_id}/duplicate"): {"401", "404"},
+        ("PUT", "/api/v1/scenes/{scene_id}/assets/{asset_path}"): {"400", "401", "404", "413", "503"},
+        ("POST", "/api/v1/scenes/{scene_id}/revisions"): {"401", "404", "409", "422", "503"},
+        ("GET", "/api/v1/scenes/{scene_id}/revisions/{revision_number}"): {"401", "404"},
+        ("POST", "/api/v1/gateways/{gateway_id}/revoke"): {"401", "404"},
+        ("POST", "/api/v1/bindings"): {"401", "404"},
+        ("POST", "/api/v1/sl/region-presence"): {"401", "404", "429", "503"},
+        ("GET", "/api/v1/preview/{ticket}"): {"404"},
+        ("GET", "/api/v1/delivery/assets/{grant}"): {"404"},
+        ("GET", "/api/health/ready"): {"503"},
+    }
+    for (method, path), codes in required_error_responses.items():
+        operation = paths.get(path, {}).get(method.lower(), {})
+        responses = operation.get("responses", {})
+        missing_codes = codes - set(responses)
+        if missing_codes:
+            print(
+                f"OpenAPI is missing documented error responses for {method} {path}: "
+                + ", ".join(sorted(missing_codes)),
+                file=sys.stderr,
+            )
+            return 1
+        if any(not responses[code].get("description") for code in codes):
+            print(f"OpenAPI error response descriptions are empty for {method} {path}", file=sys.stderr)
+            return 1
+
     for path, methods in REQUIRED_OPERATIONS.items():
         for method in methods:
             operation = paths[path][method]
