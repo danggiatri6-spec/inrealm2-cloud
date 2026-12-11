@@ -22,6 +22,41 @@ An upload exception is not proof that the object is unreferenced.
 - Do not enable bucket lifecycle expiration on the content-addressed prefix.
 - Preserve object versioning/backup policy independently of application cleanup.
 
+
+## Referenced object integrity audit
+
+The orphan scan answers whether a digest has database references; it does not
+prove that referenced object bytes still exist or match their content address.
+Use the separate read-only integrity audit for that question:
+
+```bash
+python scripts/audit_asset_integrity.py --offset 0 --limit 1000
+```
+
+The command reads the union of all `assets.sha256` and immutable
+`revision_assets.sha256` values across every Owner and Scene. For each selected
+digest it calls the configured storage reader, checks the returned bytes against
+the SHA-256 digest, and classifies the result as:
+
+- `verified`: object bytes were read and match the digest;
+- `missing`: the storage backend positively reported that the object is absent;
+- `corrupt`: the digest is malformed, the storage reader reports an integrity/
+  size validation failure, or returned bytes do not match the digest;
+- `unavailable`: the storage provider could not complete the read, so no
+  integrity conclusion can be made.
+
+The audit is bounded by `--limit` (1-10000) and supports `--offset` for
+subsequent pages. Continue while `has_more` is true. A provider permission,
+network, or service error is reported as unavailable, never as missing. The
+report intentionally includes digests and classifications rather than object
+URLs, credentials, or provider error strings.
+
+This check downloads each selected referenced object through the normal
+integrity-checking storage reader. Schedule it with appropriate bandwidth and
+cost controls. It is read-only: it does not repair, overwrite, delete, or change
+database records. A verified digest does not certify the logical Manifest or
+asset metadata; use the Scene asset inventory for that separate comparison.
+
 ## Current safe operating procedure
 
 1. Run `python scripts/audit_orphan_blobs.py` against the production database and
