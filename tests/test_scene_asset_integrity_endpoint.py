@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from backend.app.database import Base
-from backend.app.models import Asset, RevisionAsset, Scene, SceneRevision
+from backend.app.models import Asset, OwnerStorageUsage, RevisionAsset, Scene, SceneRevision
 from backend.app.routers import scenes as scene_router
 from backend.app.schemas import AssetIntegrityAuditIn
 
@@ -43,6 +43,7 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
                           sha256=self.valid_digest, size_bytes=len(self.valid), media_type="model/gltf-binary"),
             RevisionAsset(revision_id=revision.id, asset_path="assets/missing.glb",
                           sha256=self.missing_digest, size_bytes=14, media_type="model/gltf-binary"),
+            OwnerStorageUsage(owner_id="owner-a", used_bytes=1234, quota_bytes=100000),
         ])
         self.db.commit()
 
@@ -171,6 +172,28 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
 
 
 
+
+    def test_repair_rejects_invalid_path(self) -> None:
+        with patch.object(scene_router.storage, "put_bytes") as writer:
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "../escape.glb", 1, self.missing_digest,
+                    "owner-a", self.db,
+                    UploadFile(filename="bad.glb", file=io.BytesIO(b"missing object")),
+                ))
+        self.assertEqual(ctx.exception.status_code, 400)
+        writer.assert_not_called()
+
+    def test_repair_rejects_missing_revision_reference(self) -> None:
+        with patch.object(scene_router.storage, "put_bytes") as writer:
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "assets/missing.glb", 99, self.missing_digest,
+                    "owner-a", self.db,
+                    UploadFile(filename="missing.glb", file=io.BytesIO(b"missing object")),
+                ))
+        self.assertEqual(ctx.exception.status_code, 404)
+        writer.assert_not_called()
 
 if __name__ == "__main__":
     unittest.main()
