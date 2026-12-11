@@ -49,6 +49,7 @@ def report_stale_upload_intents(
                     .one_or_none()
                 )
                 if intent is None:
+                    report.append({"intent_id": intent_id, "status": "disappeared_since_scan"})
                     continue
                 if intent.updated_at > cutoff:
                     report.append({"intent_id": intent_id, "status": "changed_since_scan"})
