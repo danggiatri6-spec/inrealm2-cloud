@@ -41,7 +41,7 @@ For the endpoint-by-endpoint method/path/auth/request/response/error reference, 
 |---|---|---|---|
 | Owner provisioning | `POST /api/v1/admin/owners`, `POST /api/v1/admin/owners/{credential_id}/revoke` | `X-InRealm-Provisioning-Key` | Issue/revoke per-owner API keys; raw key shown once, hash stored |
 | Scene management | `/api/v1/scenes` and nested assets/revisions/duplicate | `X-API-Key` or Bearer owner key | Owner-scoped Scene CRUD, bounded asset upload and immutable revision creation |
-| Gateway management | `/api/v1/gateways`, `/api/v1/bindings` | Owner key | Issue/list/revoke gateway credentials and manage owner-scoped region bindings |
+| Gateway management | `/api/v1/gateways`, `/api/v1/bindings` | Owner key | Issue/list/revoke gateway credentials; create/list/enable/disable/delete owner-scoped region bindings |
 | SL presence | `POST /api/v1/sl/region-presence` | `X-InRealm-Gateway` | Resolve an enabled binding and issue a short-lived visitor preview URL |
 | Preview bootstrap | `GET /api/v1/preview/{ticket}` | One-time opaque ticket | Atomically redeem ticket, re-check current Scene visibility/status and issue scoped asset grants |
 | Asset delivery | `GET /api/v1/delivery/assets/{grant}` | Short-lived opaque bearer grant | Re-check gateway state, Scene state, immutable revision/path/digest reference before serving bytes |
@@ -57,7 +57,7 @@ The route table is intentionally grouped by trust boundary, not a complete gener
 - `SceneRevision`: immutable manifest snapshot and revision number.
 - `Asset`: Scene/path/content digest metadata.
 - `RevisionAsset`: immutable revision-to-path-to-digest mapping; this is the historical reference that protects old content.
-- `GatewayCredential` and `RegionBinding`: gateway identity/revocation and owner-managed region-to-Scene mapping.
+- `GatewayCredential` and `RegionBinding`: gateway identity/revocation and owner-managed region-to-Scene mapping. Binding mutations are owner-scoped through the parent Gateway; activation changes affect future presence handoffs, while Gateway revocation is the control that invalidates outstanding tickets and grants.
 - `PreviewTicket`: hashed one-time visitor ticket, Scene revision, hashed external avatar identifier, gateway and expiry.
 - `AssetGrant`: hashed short-lived bearer grant bound to gateway, Scene, revision, path and digest.
 - `OwnerStorageUsage` and `OwnerAssetBlob`: per-owner logical quota accounting; identical digests are charged once per owner.
@@ -129,7 +129,7 @@ Full deployment requirements and remaining gates are in [migration and deploymen
 
 The suite includes:
 - Scene Pack validation tests;
-- owner authentication, tenant isolation, gateway and binding security tests;
+- owner authentication, tenant isolation, gateway and binding security tests, including binding lifecycle and cross-tenant denial;
 - HTTP end-to-end owner → Scene → gateway → upload → revision → publish → presence → preview → asset download flow;
 - asset grant expiry/scope/revocation checks;
 - PostgreSQL multi-session tests for preview ticket, quota and gateway revocation boundaries;
