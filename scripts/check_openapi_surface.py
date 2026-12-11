@@ -116,6 +116,19 @@ def main() -> int:
         print("SceneAssetOut is missing current revision reference fields", file=sys.stderr)
         return 1
 
+    audit_schema = schemas.get("AssetIntegrityAuditOut", {})
+    audit_fields = {
+        "scene_id", "offset", "limit", "total_digests", "checked_count",
+        "verified_count", "missing_count", "corrupt_count", "unavailable_count",
+        "has_more", "read_only", "deletion_performed", "assets",
+    }
+    if not audit_fields.issubset(set(audit_schema.get("properties", {}))):
+        print("AssetIntegrityAuditOut is missing bounded audit result fields", file=sys.stderr)
+        return 1
+    audit_item = schemas.get("AssetIntegrityAuditItem", {}).get("properties", {})
+    if not {"sha256", "size_bytes", "paths", "referenced_by_revisions", "status"}.issubset(set(audit_item)):
+        print("AssetIntegrityAuditItem is missing digest status fields", file=sys.stderr)
+        return 1
     preview_schema = schemas.get("PreviewBootstrap", {})
     preview_assets = (
         preview_schema.get("properties", {})
