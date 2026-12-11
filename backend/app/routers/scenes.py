@@ -419,12 +419,13 @@ def audit_scene_asset_integrity(
     "/{scene_id}/assets/repair/{asset_path:path}",
     response_model=AssetRepairOut,
     responses={
+        400: {"description": "Invalid asset path"},
         401: {"description": "Owner authentication required"},
         404: {"description": "Scene or immutable revision asset reference not found"},
         413: {"description": "Uploaded asset exceeds the configured size limit"},
-        422: {"description": "Uploaded bytes do not match immutable revision metadata"},
+        422: {"description": "Invalid digest or uploaded bytes do not match immutable revision metadata"},
         429: {"description": "Owner/Scene repair rate limit exceeded"},
-        503: {"description": "Storage could not verify the restored object"},
+        503: {"description": "Storage could not write or verify the restored object"},
     },
 )
 async def repair_referenced_asset(
@@ -470,13 +471,16 @@ async def repair_referenced_asset(
     # Only the exact bytes already named by immutable history can be restored.
     # This path deliberately does not create/update Asset, RevisionAsset or quota rows.
     with digest_lock(sha256):
-        stored_digest = storage.put_bytes(data)
-        if stored_digest != sha256:
-            raise HTTPException(status_code=503, detail="Storage did not confirm the expected content digest")
         try:
+            stored_digest = storage.put_bytes(data)
+            if stored_digest != sha256:
+                raise HTTPException(status_code=503, detail="Storage did not confirm the expected content digest")
             verified = storage.get_bytes(sha256)
+        except HTTPException:
+            raise
         except Exception:
-            verified = None
+            # Keep provider details out of the public response.
+            raise HTTPException(status_code=503, detail="Storage could not write or verify the restored object") from None
         if verified is None or storage.sha256_bytes(verified) != sha256 or verified != data:
             raise HTTPException(status_code=503, detail="Stored object could not be verified after repair")
 
