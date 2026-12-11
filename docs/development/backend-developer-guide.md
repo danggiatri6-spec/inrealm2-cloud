@@ -132,7 +132,7 @@ Important production variables include:
 - `INREALM_PUBLIC_BASE_URL` and `INREALM_VIEWER_BASE_URL`, both HTTPS;
 - `INREALM_CORS_ORIGINS` with exact HTTPS origins.
 
-Production startup does not call `create_all`. Apply reviewed migrations with `alembic upgrade head` before starting the new application version. Local development can use `scripts/run_local.sh`; seed data is provided by `scripts/seed_demo.py`. Never reuse the development owner key in production.
+Production startup does not call `create_all`. Apply reviewed migrations with `alembic upgrade head` before starting the new application version. The S3 adapter uses boto3's standard credential provider chain; credentials are not configured in source code. The presence of S3 environment variables does not verify bucket privacy, IAM scope, encryption, versioning, backups, or audit logging. Those are external deployment controls and require the live acceptance drill in [content-addressed blob recovery](../operations/content-addressed-blob-orphan-recovery.md#production-s3-compatible-storage-acceptance-gate). Local development can use `scripts/run_local.sh`; seed data is provided by `scripts/seed_demo.py`. Never reuse the development owner key in production.
 
 Full deployment requirements and remaining gates are in [migration and deployment](../operations/migration-and-deployment.md).
 
