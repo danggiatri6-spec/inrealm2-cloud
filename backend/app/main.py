@@ -133,9 +133,20 @@ OPENAPI_ERROR_RESPONSES = {
         422: "Manifest or referenced asset validation failed.",
         503: "Scene Pack validator or digest-lock service is unavailable.",
     },
+    ("GET", "/api/v1/scenes/{scene_id}/revisions"): {
+        401: "Owner authentication failed.",
+        404: "Scene not found.",
+    },
     ("GET", "/api/v1/scenes/{scene_id}/revisions/{revision_number}"): {
         401: "Owner authentication failed.",
         404: "Scene or revision not found.",
+    },
+    ("POST", "/api/v1/scenes/{scene_id}/revisions/{revision_number}/restore"): {
+        401: "Owner authentication failed.",
+        404: "Scene or revision not found.",
+        409: "Scene revision changed; reload and retry.",
+        422: "Historical manifest or asset snapshot is invalid or unavailable.",
+        503: "Scene Pack validator or digest-lock service is unavailable.",
     },
     ("POST", "/api/v1/gateways"): {401: "Owner authentication failed."},
     ("GET", "/api/v1/gateways"): {401: "Owner authentication failed."},
