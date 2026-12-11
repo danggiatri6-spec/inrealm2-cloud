@@ -138,6 +138,39 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
         writer.assert_not_called()
 
 
+    def test_repair_returns_service_unavailable_when_storage_write_fails(self) -> None:
+        from contextlib import nullcontext
+        repair_bytes = b"missing object"
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router, "digest_lock", return_value=nullcontext()
+        ), patch.object(scene_router.storage, "put_bytes", side_effect=RuntimeError("private provider detail")):
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                    "owner-a", self.db,
+                    UploadFile(filename="missing.glb", file=io.BytesIO(repair_bytes)),
+                ))
+        self.assertEqual(ctx.exception.status_code, 503)
+        self.assertNotIn("private provider detail", str(ctx.exception.detail))
+
+    def test_repair_returns_service_unavailable_when_readback_is_not_verified(self) -> None:
+        from contextlib import nullcontext
+        repair_bytes = b"missing object"
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router, "digest_lock", return_value=nullcontext()
+        ), patch.object(scene_router.storage, "put_bytes", return_value=self.missing_digest), patch.object(
+            scene_router.storage, "get_bytes", return_value=b"corrupted after write"
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                    "owner-a", self.db,
+                    UploadFile(filename="missing.glb", file=io.BytesIO(repair_bytes)),
+                ))
+        self.assertEqual(ctx.exception.status_code, 503)
+
+
+
 
 if __name__ == "__main__":
     unittest.main()
