@@ -34,6 +34,9 @@ Production must use PostgreSQL, Redis over TLS and private S3-compatible storage
 
 ## 3. HTTP surface by trust boundary
 
+For the endpoint-by-endpoint method/path/auth/request/response/error reference, use the [HTTP API Contract v1](../contracts/http-api-v1.md). This developer guide explains architecture and flows; the contract is the shared interface reference.
+
+
 | Route group | Representative routes | Authentication | Responsibility |
 |---|---|---|---|
 | Owner provisioning | `POST /api/v1/admin/owners`, `POST /api/v1/admin/owners/{credential_id}/revoke` | `X-InRealm-Provisioning-Key` | Issue/revoke per-owner API keys; raw key shown once, hash stored |
