@@ -29,7 +29,7 @@ Owner credentials are tenant-scoped. Cloud must verify that the referenced Scene
 | `PATCH /api/v1/scenes/{scene_id}` | Owner | `SceneUpdate` JSON | 200 `SceneOut` | Update title, description, visibility or status |
 | `POST /api/v1/scenes/{scene_id}/duplicate` | Owner | No body | 201 `SceneOut` | Duplicate Scene and its current immutable revision/assets |
 | `GET /api/v1/scenes/{scene_id}/assets` | Owner | None | 200 `SceneAssetInventoryOut` | List Scene assets and immutable revision references; read-only |
-| `PUT /api/v1/scenes/{scene_id}/assets/{asset_path}` | Owner | Multipart field `file` | 200 JSON asset metadata | Upload/replace a Scene asset at a normalized relative path |
+| `PUT /api/v1/scenes/{scene_id}/assets/{asset_path}` | Owner | Multipart field `file` | 200 JSON asset metadata | Upload/replace one Scene asset per request at a normalized relative path; clients may sequence multiple requests |
 | `POST /api/v1/scenes/{scene_id}/revisions` | Owner | `RevisionCreate` JSON | 201 `RevisionOut` | Validate manifest and create immutable revision |
 | `GET /api/v1/scenes/{scene_id}/revisions` | Owner | None | 200 array of `RevisionOut` | List immutable revision history, newest first |
 | `GET /api/v1/scenes/{scene_id}/revisions/{revision_number}` | Owner | None | 200 `RevisionOut` | Read an immutable revision |
