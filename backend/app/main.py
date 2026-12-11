@@ -100,6 +100,73 @@ def _openapi_with_auth_schemes() -> dict:
 
 app.openapi = _openapi_with_auth_schemes
 
+# Document only failure statuses that the corresponding route can actually emit.
+# These are descriptions, not a claim that all failures share one response body:
+# FastAPI HTTPException uses {"detail": ...}, while selected infrastructure
+# failures use the typed ErrorEnvelope.
+OPENAPI_ERROR_RESPONSES = {
+    ("POST", "/api/v1/admin/owners"): {
+        401: "Invalid provisioning credential.",
+        503: "Owner provisioning is not configured.",
+    },
+    ("POST", "/api/v1/admin/owners/{credential_id}/revoke"): {
+        401: "Invalid provisioning credential.",
+        404: "Owner credential not found.",
+        503: "Owner provisioning is not configured.",
+    },
+    ("GET", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
+    ("PATCH", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
+    ("POST", "/api/v1/scenes/{scene_id}/duplicate"): {401: "Owner authentication failed.", 404: "Scene not found."},
+    ("PUT", "/api/v1/scenes/{scene_id}/assets/{asset_path}"): {
+        400: "Asset path or media type is invalid.",
+        401: "Owner authentication failed.",
+        404: "Scene not found.",
+        413: "Asset exceeds the configured upload or owner quota limit.",
+        503: "A required upload or digest-lock service is unavailable.",
+    },
+    ("POST", "/api/v1/scenes/{scene_id}/revisions"): {
+        401: "Owner authentication failed.",
+        404: "Scene not found.",
+        409: "Scene revision changed; reload and retry.",
+        422: "Manifest or referenced asset validation failed.",
+        503: "Scene Pack validator or digest-lock service is unavailable.",
+    },
+    ("GET", "/api/v1/scenes/{scene_id}/revisions/{revision_number}"): {
+        401: "Owner authentication failed.",
+        404: "Scene or revision not found.",
+    },
+    ("POST", "/api/v1/gateways/{gateway_id}/revoke"): {401: "Owner authentication failed.", 404: "Gateway not found."},
+    ("POST", "/api/v1/bindings"): {401: "Owner authentication failed.", 404: "Gateway or Scene not found, or Gateway revoked."},
+    ("POST", "/api/v1/sl/region-presence"): {
+        401: "Gateway authentication failed.",
+        404: "No eligible published Scene mapping exists.",
+        429: "Gateway or avatar rate limit exceeded.",
+        503: "Distributed rate limiting service is unavailable.",
+    },
+    ("GET", "/api/v1/preview/{ticket}"): {
+        404: "Ticket, Gateway, Scene, or revision is invalid or unavailable.",
+    },
+    ("GET", "/api/v1/delivery/assets/{grant}"): {
+        404: "Asset grant is invalid, expired, revoked, or no longer in scope.",
+    },
+    ("GET", "/api/health/ready"): {503: "A required readiness dependency is unavailable."},
+}
+
+
+def _add_openapi_error_descriptions() -> None:
+    schema = app.openapi()
+    for (method, path), failures in OPENAPI_ERROR_RESPONSES.items():
+        operation = schema.get("paths", {}).get(path, {}).get(method.lower())
+        if operation is None:
+            raise RuntimeError(f"OpenAPI operation missing while documenting errors: {method} {path}")
+        responses = operation.setdefault("responses", {})
+        for code, description in failures.items():
+            response = responses.setdefault(str(code), {"description": description})
+            response["description"] = description
+
+
+_add_openapi_error_descriptions()
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ALLOWED_ORIGINS,
