@@ -93,7 +93,9 @@ Never treat the mutable current `Asset` table as the only reference source: immu
 - `POST /api/v1/scenes/{scene_id}/revisions/{revision_number}/restore` does not mutate an old revision or decrement `Scene.current_revision`. It validates the historical manifest, requires an exact match between manifest asset paths and the selected revision's immutable `RevisionAsset` snapshot, verifies stored objects (and model payloads), acquires digest locks, and claims the next revision number with the same compare-and-swap discipline as normal publishing.
 - The restore operation copies the historical path/digest/media metadata into a brand-new `SceneRevision`. If a historical object is missing or corrupt, restoration fails closed; it must never silently substitute the latest upload at the same logical path.
 
-- `GET /api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}` returns a read-only comparison: recursively changed JSON Pointer paths for object members plus added, removed and digest-changed asset paths. Arrays are reported as changed at their containing JSON Pointer path; the endpoint does not attempt a semantic array diff. The comparison is scoped to the owning tenant.\n\n### 5.4 SL visitor handoff and preview
+- `GET /api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}` returns a read-only comparison: recursively changed JSON Pointer paths for object members plus added, removed and digest-changed asset paths. Arrays are reported as changed at their containing JSON Pointer path; the endpoint does not attempt a semantic array diff. The comparison is scoped to the owning tenant.
+
+### 5.4 SL visitor handoff and preview
 
 1. Gateway sends `POST /api/v1/sl/region-presence` with its gateway credential.
 2. Cloud applies aggregate gateway and per-avatar rate limits, resolves the enabled binding, verifies gateway/Scene ownership, and requires a published, unlisted/public Scene with a current revision.
