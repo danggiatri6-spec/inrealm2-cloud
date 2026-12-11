@@ -79,7 +79,9 @@ This inventory is based on the current route modules. Exact validation details a
 
 `RevisionCreate`: JSON object with required `manifest` object.
 
-`RevisionOut`: `scene_id`, `revision_number`, `manifest` object, `created_at`.\n\n`RevisionCompareOut`: `scene_id`, `from_revision`, `to_revision`, `manifest_changed_paths` (JSON Pointer paths), and `assets_added`, `assets_removed`, `assets_changed` arrays. Each asset change includes the logical `path` and applicable `from_sha256` / `to_sha256`. Object members are compared recursively; arrays are reported as one changed JSON Pointer path to avoid implying semantic ordering rules that the manifest schema does not define. The comparison is read-only and tenant-scoped.
+`RevisionOut`: `scene_id`, `revision_number`, `manifest` object, `created_at`.
+
+`RevisionCompareOut`: `scene_id`, `from_revision`, `to_revision`, `manifest_changed_paths` (JSON Pointer paths), and `assets_added`, `assets_removed`, `assets_changed` arrays. Each asset change includes the logical `path` and applicable `from_sha256` / `to_sha256`. Object members are compared recursively; arrays are reported as one changed JSON Pointer path to avoid implying semantic ordering rules that the manifest schema does not define. The comparison is read-only and tenant-scoped.
 
 The manifest is validated by the shared Scene Pack v1 validator. Every referenced asset must exist for the Scene. Model assets are additionally checked for self-contained glTF/GLB content at revision creation. The revision stores an immutable manifest and immutable path-to-digest asset links. `GET /scenes/{scene_id}/revisions` returns the history newest first. Restore never rewrites or moves the current revision pointer backwards: it validates the selected historical manifest and its exact immutable asset snapshot, confirms referenced bytes still exist (and revalidates model payloads), then creates a new revision number with copied historical digest links. For example, restoring revision 2 when the current revision is 5 creates revision 6; revisions 2–5 remain unchanged. A missing/corrupt historical asset prevents restore.
 
