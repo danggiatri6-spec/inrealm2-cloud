@@ -6,7 +6,7 @@ Status: describes the FastAPI implementation on `migration/backend-import`. This
 
 The Cloud service is the authority for:
 - owner and gateway credential issuance, hashing, authorization and revocation;
-- Scene ownership, visibility, publication state and immutable revisions;
+- Scene ownership, visibility, publication state, immutable revision history and safe restore-as-new-revision;
 - asset upload, content addressing, quota accounting and private object storage;
 - preview-ticket redemption and short-lived asset-grant authorization;
 - SL region-presence handoff and rate limiting;
@@ -87,7 +87,7 @@ Never treat the mutable current `Asset` table as the only reference source: immu
 5. Claim the next revision with compare-and-swap on `Scene.current_revision`.
 6. Store an immutable manifest and RevisionAsset snapshot, then commit.
 
-### 5.3 SL visitor handoff and preview
+### 5.3 Revision history and restore\n\n- `GET /api/v1/scenes/{scene_id}/revisions` returns immutable revisions newest first and is scoped to the owning tenant.\n- `POST /api/v1/scenes/{scene_id}/revisions/{revision_number}/restore` does not mutate an old revision or decrement `Scene.current_revision`. It validates the historical manifest, requires an exact match between manifest asset paths and the selected revision's immutable `RevisionAsset` snapshot, verifies stored objects (and model payloads), acquires digest locks, and claims the next revision number with the same compare-and-swap discipline as normal publishing.\n- The restore operation copies the historical path/digest/media metadata into a brand-new `SceneRevision`. If a historical object is missing or corrupt, restoration fails closed; it must never silently substitute the latest upload at the same logical path.\n\n### 5.4 SL visitor handoff and preview
 
 1. Gateway sends `POST /api/v1/sl/region-presence` with its gateway credential.
 2. Cloud applies aggregate gateway and per-avatar rate limits, resolves the enabled binding, verifies gateway/Scene ownership, and requires a published, unlisted/public Scene with a current revision.
@@ -129,7 +129,7 @@ Full deployment requirements and remaining gates are in [migration and deploymen
 
 The suite includes:
 - Scene Pack validation tests;
-- owner authentication, tenant isolation, gateway and binding security tests, including binding lifecycle and cross-tenant denial;
+- owner authentication, tenant isolation, gateway and binding security tests, including binding lifecycle and cross-tenant denial;\n- revision history, tenant isolation and restore-as-new-revision tests with immutable asset-digest preservation;
 - HTTP end-to-end owner → Scene → gateway → upload → revision → publish → presence → preview → asset download flow;
 - asset grant expiry/scope/revocation checks;
 - PostgreSQL multi-session tests for preview ticket, quota and gateway revocation boundaries;
