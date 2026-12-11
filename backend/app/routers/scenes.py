@@ -412,6 +412,156 @@ def create_revision(
         )
     
 
+@router.get("/{scene_id}/revisions", response_model=list[RevisionOut])
+def list_revisions(
+    scene_id: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> list[RevisionOut]:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    rows = (
+        db.query(SceneRevision)
+        .filter(SceneRevision.scene_id == scene_id)
+        .order_by(SceneRevision.revision_number.desc())
+        .all()
+    )
+    return [
+        RevisionOut(
+            scene_id=scene_id,
+            revision_number=row.revision_number,
+            manifest=json.loads(row.manifest_json),
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@router.post(
+    "/{scene_id}/revisions/{revision_number}/restore",
+    response_model=RevisionOut,
+    status_code=201,
+)
+def restore_revision(
+    scene_id: str,
+    revision_number: int,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> RevisionOut:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    source = (
+        db.query(SceneRevision)
+        .filter(
+            SceneRevision.scene_id == scene_id,
+            SceneRevision.revision_number == revision_number,
+        )
+        .one_or_none()
+    )
+    if source is None:
+        raise HTTPException(status_code=404, detail="Revision not found")
+
+    source_links = (
+        db.query(RevisionAsset)
+        .filter(RevisionAsset.revision_id == source.id)
+        .order_by(RevisionAsset.asset_path.asc())
+        .all()
+    )
+    source_assets = {link.asset_path: link for link in source_links}
+    manifest = json.loads(source.manifest_json)
+    try:
+        from packages.scene_pack.inrealm_scene_pack import (
+            ScenePackError,
+            validate_asset_bytes,
+            validate_manifest,
+        )
+
+        refs = validate_manifest(manifest)
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Scene Pack validator is unavailable",
+        ) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid historical manifest: {exc}") from exc
+
+    if set(refs) != set(source_assets):
+        raise HTTPException(
+            status_code=422,
+            detail="Historical revision asset snapshot does not match its manifest",
+        )
+
+    for asset_path, link in source_assets.items():
+        if not storage.exists(link.sha256):
+            raise HTTPException(status_code=422, detail=f"Historical asset is unavailable: {asset_path}")
+        if asset_path.startswith("assets/models/") and asset_path.lower().endswith((".gltf", ".glb")):
+            asset_data = storage.get_bytes(link.sha256)
+            if asset_data is None:
+                raise HTTPException(status_code=422, detail=f"Historical model bytes are unavailable: {asset_path}")
+            try:
+                validate_asset_bytes(asset_path, asset_data)
+            except ScenePackError as exc:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Invalid historical model asset {asset_path}: {exc}",
+                ) from exc
+
+    with digest_locks({link.sha256 for link in source_links}):
+        previous_rev = scene.current_revision
+        next_rev = previous_rev + 1
+        now = datetime.now(timezone.utc)
+        claimed = db.execute(
+            update(Scene)
+            .where(
+                Scene.id == scene_id,
+                Scene.owner_id == owner_id,
+                Scene.current_revision == previous_rev,
+            )
+            .values(current_revision=next_rev, updated_at=now)
+            .execution_options(synchronize_session=False)
+        )
+        if claimed.rowcount != 1:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Scene revision changed; reload and retry",
+            )
+
+        restored_manifest = dict(manifest)
+        scene_block = dict(restored_manifest.get("scene") or {})
+        scene_block["id"] = scene_id
+        scene_block.setdefault("title", scene.title)
+        scene_block["updatedAt"] = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+        restored_manifest["scene"] = scene_block
+        restored = SceneRevision(
+            scene_id=scene_id,
+            revision_number=next_rev,
+            manifest_json=json.dumps(restored_manifest, ensure_ascii=False),
+        )
+        db.add(restored)
+        db.flush()
+        for link in source_links:
+            db.add(
+                RevisionAsset(
+                    revision_id=restored.id,
+                    asset_path=link.asset_path,
+                    sha256=link.sha256,
+                    size_bytes=link.size_bytes,
+                    media_type=link.media_type,
+                )
+            )
+        db.commit()
+        db.refresh(restored)
+        return RevisionOut(
+            scene_id=scene_id,
+            revision_number=next_rev,
+            manifest=restored_manifest,
+            created_at=restored.created_at,
+        )
+
+
 @router.get("/{scene_id}/revisions/{revision_number}", response_model=RevisionOut)
 def get_revision(
     scene_id: str,
