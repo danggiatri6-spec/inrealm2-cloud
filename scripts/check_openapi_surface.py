@@ -83,6 +83,30 @@ def main() -> int:
                 )
                 return 1
 
+    schemas = document.get("components", {}).get("schemas", {})
+    preview_schema = schemas.get("PreviewBootstrap", {})
+    preview_assets = (
+        preview_schema.get("properties", {})
+        .get("assets", {})
+        .get("items", {})
+    )
+    if preview_assets.get("$ref") != "#/components/schemas/AssetGrantOut":
+        print(
+            "PreviewBootstrap.assets must reference the typed AssetGrantOut schema",
+            file=sys.stderr,
+        )
+        return 1
+
+    asset_schema = schemas.get("AssetGrantOut", {})
+    required_asset_fields = {"path", "sha256", "url", "media_type"}
+    if not required_asset_fields.issubset(set(asset_schema.get("required", []))):
+        print("AssetGrantOut is missing required asset delivery fields", file=sys.stderr)
+        return 1
+    asset_properties = asset_schema.get("properties", {})
+    if asset_properties.get("sha256", {}).get("pattern") != "^[0-9a-f]{64}$":
+        print("AssetGrantOut.sha256 must declare the 64-character lowercase hex pattern", file=sys.stderr)
+        return 1
+
     for path, methods in REQUIRED_OPERATIONS.items():
         for method in methods:
             operation = paths[path][method]
