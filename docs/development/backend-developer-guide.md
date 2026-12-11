@@ -1,0 +1,149 @@
+# Cloud Backend Developer Guide
+
+Status: describes the FastAPI implementation on `migration/backend-import`. This guide is not a production-readiness declaration.
+
+## 1. Responsibility and boundary
+
+The Cloud service is the authority for:
+- owner and gateway credential issuance, hashing, authorization and revocation;
+- Scene ownership, visibility, publication state and immutable revisions;
+- asset upload, content addressing, quota accounting and private object storage;
+- preview-ticket redemption and short-lived asset-grant authorization;
+- SL region-presence handoff and rate limiting;
+- persistence, schema migrations, health/readiness and maintenance/audit tasks.
+
+The Viewer is a separate public client. It receives only a one-time visitor ticket and the exact asset grants authorized for that preview. It must never receive owner/provisioning/gateway credentials. The LSL script is a gateway client; it is not the authority for Scene ownership or visitor authorization.
+
+## 2. Runtime composition
+
+| Layer | Location | Responsibility |
+|---|---|---|
+| FastAPI entry point | `backend/app/main.py` | Router registration, CORS, error handling, health/readiness and preview redirect |
+| Configuration | `backend/app/config.py` | Environment parsing and production fail-fast checks |
+| Database | `backend/app/database.py` | SQLAlchemy engine/session; development-only automatic table creation |
+| ORM | `backend/app/models.py` | Owners, Scenes, revisions, asset references, gateways, tickets, grants, quota and upload intents |
+| Authentication | `backend/app/security.py` | Opaque token generation, SHA-256 token hashing, constant-time checks, owner/gateway dependencies |
+| HTTP routes | `backend/app/routers/` | Owner provisioning, Scene/assets, gateway/binding, SL presence, preview and delivery |
+| Services | `backend/app/services/` | Rate limits, quota ledger, digest locks, upload intents, audits and maintenance |
+| Storage | `backend/app/storage.py` | Local development or private S3-compatible content-addressed object access |
+| Schema migrations | `alembic/` | Reviewed production database evolution |
+| Portable content | `packages/scene_pack/`, `schemas/` | Scene Pack v1 validation and schema |
+| Tests | `tests/` | Unit, HTTP E2E, PostgreSQL concurrency, crash-window and security regression coverage |
+
+Production must use PostgreSQL, Redis over TLS and private S3-compatible storage. Local SQLite/filesystem storage and in-memory rate limiting are development/test conveniences only.
+
+## 3. HTTP surface by trust boundary
+
+| Route group | Representative routes | Authentication | Responsibility |
+|---|---|---|---|
+| Owner provisioning | `POST /api/v1/admin/owners`, `POST /api/v1/admin/owners/{credential_id}/revoke` | `X-InRealm-Provisioning-Key` | Issue/revoke per-owner API keys; raw key shown once, hash stored |
+| Scene management | `/api/v1/scenes` and nested assets/revisions/duplicate | `X-API-Key` or Bearer owner key | Owner-scoped Scene CRUD, bounded asset upload and immutable revision creation |
+| Gateway management | `/api/v1/gateways`, `/api/v1/bindings` | Owner key | Issue/list/revoke gateway credentials and manage owner-scoped region bindings |
+| SL presence | `POST /api/v1/sl/region-presence` | `X-InRealm-Gateway` | Resolve an enabled binding and issue a short-lived visitor preview URL |
+| Preview bootstrap | `GET /api/v1/preview/{ticket}` | One-time opaque ticket | Atomically redeem ticket, re-check current Scene visibility/status and issue scoped asset grants |
+| Asset delivery | `GET /api/v1/delivery/assets/{grant}` | Short-lived opaque bearer grant | Re-check gateway state, Scene state, immutable revision/path/digest reference before serving bytes |
+| Health | `GET /api/health/live`, `GET /api/health/ready` | Public | Liveness and dependency readiness |
+| Browser handoff | `GET /preview/{ticket}` | Public ticket URL | Redirect to the separately hosted Viewer |
+
+The route table is intentionally grouped by trust boundary, not a complete generated OpenAPI listing. Use the running FastAPI `/docs` endpoint and route schemas for exact request/response fields.
+
+## 4. Persistent data model
+
+- `OwnerCredential`: owner-scoped API key hash, label and revocation state.
+- `Scene`: owner, title, visibility, status and current revision.
+- `SceneRevision`: immutable manifest snapshot and revision number.
+- `Asset`: Scene/path/content digest metadata.
+- `RevisionAsset`: immutable revision-to-path-to-digest mapping; this is the historical reference that protects old content.
+- `GatewayCredential` and `RegionBinding`: gateway identity/revocation and owner-managed region-to-Scene mapping.
+- `PreviewTicket`: hashed one-time visitor ticket, Scene revision, hashed external avatar identifier, gateway and expiry.
+- `AssetGrant`: hashed short-lived bearer grant bound to gateway, Scene, revision, path and digest.
+- `OwnerStorageUsage` and `OwnerAssetBlob`: per-owner logical quota accounting; identical digests are charged once per owner.
+- `BlobUploadIntent`: durable upload crash-window state, with `pending`, `stored`, `committed` and `failed` states.
+
+Never treat the mutable current `Asset` table as the only reference source: immutable `RevisionAsset` rows preserve historical content requirements.
+
+## 5. Critical request and transaction flows
+
+### 5.1 Owner upload
+
+1. Authenticate the owner and verify the Scene belongs to that owner.
+2. Validate the normalized relative path and media type.
+3. Read at most configured maximum plus one byte; reject oversized uploads before quota registration or storage writes.
+4. Compute SHA-256 and acquire the dedicated digest lock.
+5. Commit a durable upload intent before object-store I/O.
+6. Register the asset and owner quota ledger, write content-addressed bytes, and verify the returned digest.
+7. Commit Asset/quota references and the `stored` intent together; finalize the intent as `committed`.
+8. On an interrupted write/commit, retain enough intent evidence for read-only reconciliation. Do not delete blobs in the upload request's exception handler.
+
+### 5.2 Revision creation
+
+1. Authenticate owner and resolve Scene ownership.
+2. Validate the complete manifest through the shared Scene Pack validator; fail closed if the validator is unavailable.
+3. Resolve every manifest asset path to an uploaded Asset and verify the bytes required by model validation.
+4. Acquire sorted digest locks for all referenced digests.
+5. Claim the next revision with compare-and-swap on `Scene.current_revision`.
+6. Store an immutable manifest and RevisionAsset snapshot, then commit.
+
+### 5.3 SL visitor handoff and preview
+
+1. Gateway sends `POST /api/v1/sl/region-presence` with its gateway credential.
+2. Cloud applies aggregate gateway and per-avatar rate limits, resolves the enabled binding, verifies gateway/Scene ownership, and requires a published, unlisted/public Scene with a current revision.
+3. Cloud stores only a hash of the external avatar identifier and a hash of the opaque one-time ticket.
+4. Viewer calls the preview bootstrap endpoint. Cloud atomically redeems the ticket and rechecks gateway, publication and visibility state.
+5. Cloud issues short-lived asset grants bound to exact revision/path/digest.
+6. Every asset delivery rechecks gateway revocation, grant expiry, Scene publication/visibility and the immutable revision reference before reading object storage.
+
+A gateway revoke invalidates outstanding preview tickets and grants. An asset grant is a bearer URL: do not log or disclose it. A downloaded copy cannot be recalled by revoking the grant.
+
+## 6. Concurrency and storage safety rules
+
+- Use the digest-lock service for operations that can create/remove references or write the same content digest. Acquire multiple digests in deterministic sorted order.
+- Keep the dedicated PostgreSQL advisory-lock connection alive until unlock; do not accidentally hold the advisory lock on a request Session connection that may be returned to the pool.
+- Use PostgreSQL row locking/CAS where correctness depends on concurrent owner quota, revision allocation, preview redemption or gateway revocation.
+- Keep S3 objects private. Do not turn object keys into public URLs.
+- Blob audit and orphan-candidate review are read-only. A missing object, corrupt object, stale intent or absent current Asset row is not by itself permission to delete bytes.
+- Run stale-intent and blob audits before any manual cleanup. Preserve immutable RevisionAsset references.
+- Ephemeral cleanup currently targets expired PreviewTicket and AssetGrant rows only; schedule and monitor it in production before relying on retention.
+
+See [durable upload and blob collector design](../operations/durable-upload-intents-and-blob-collector-design.md) and [content-addressed blob recovery](../operations/content-addressed-blob-orphan-recovery.md).
+
+## 7. Configuration and schema lifecycle
+
+Important production variables include:
+- `INREALM_ENV=production`;
+- `INREALM_PROVISIONING_KEY` (minimum 32 characters);
+- `INREALM_DATABASE_URL` using `postgresql+psycopg://` with an approved TLS `sslmode`;
+- `INREALM_REDIS_URL` using `rediss://`;
+- `INREALM_STORAGE_BACKEND=s3`, `INREALM_S3_BUCKET` and optional endpoint/region/prefix;
+- `INREALM_PUBLIC_BASE_URL` and `INREALM_VIEWER_BASE_URL`, both HTTPS;
+- `INREALM_CORS_ORIGINS` with exact HTTPS origins.
+
+Production startup does not call `create_all`. Apply reviewed migrations with `alembic upgrade head` before starting the new application version. Local development can use `scripts/run_local.sh`; seed data is provided by `scripts/seed_demo.py`. Never reuse the development owner key in production.
+
+Full deployment requirements and remaining gates are in [migration and deployment](../operations/migration-and-deployment.md).
+
+## 8. Tests and change workflow
+
+The suite includes:
+- Scene Pack validation tests;
+- owner authentication, tenant isolation, gateway and binding security tests;
+- HTTP end-to-end owner → Scene → gateway → upload → revision → publish → presence → preview → asset download flow;
+- asset grant expiry/scope/revocation checks;
+- PostgreSQL multi-session tests for preview ticket, quota and gateway revocation boundaries;
+- digest-lock serialization/deadlock tests;
+- upload crash-window and durable-intent tests;
+- read-only blob/quota/stale-intent audit tests;
+- health, CORS and standalone API smoke tests.
+
+Run the repository CI/test commands from the workflow and migration runbook. PostgreSQL concurrency tests require a real PostgreSQL test service; SQLite tests do not substitute for those guarantees.
+
+For each backend behavior change:
+1. update the route/service/model implementation;
+2. add a regression test, including a PostgreSQL test when behavior depends on locks or isolation;
+3. update the relevant contract or operations guide;
+4. verify Alembic upgrade path and rollback/compatibility impact;
+5. keep Viewer docs in sync if the visitor bootstrap or asset-delivery contract changes.
+
+## 9. Production acceptance is separate from code completion
+
+A passing test suite is necessary but not sufficient. The current migration still requires real managed-service provisioning, TLS/IAM/bucket policy review, backup/restore drills, connection-pool and load tests, deployed Viewer/Cloud browser integration, LSL gateway integration, security review and rollback validation. Do not delete the old repository's backend implementation until the explicit migration acceptance gates are met.
