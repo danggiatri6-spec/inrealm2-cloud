@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import io
 import unittest
 from unittest.mock import patch
 
 from fastapi import HTTPException
+from starlette.datastructures import UploadFile
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -85,6 +88,54 @@ class SceneAssetIntegrityEndpointTests(unittest.TestCase):
                 )
         self.assertEqual(ctx.exception.status_code, 404)
         reader.assert_not_called()
+
+
+    def test_repair_restores_only_exact_immutable_revision_bytes(self) -> None:
+        from contextlib import nullcontext
+        before_assets = self.db.query(Asset).count()
+        before_links = self.db.query(RevisionAsset).count()
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router, "digest_lock", return_value=nullcontext()
+        ), patch.object(scene_router.storage, "put_bytes", return_value=self.valid_digest) as writer, patch.object(
+            scene_router.storage, "get_bytes", return_value=self.valid
+        ):
+            result = asyncio.run(scene_router.repair_referenced_asset(
+                "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                "owner-a", self.db,
+                UploadFile(filename="missing.glb", file=io.BytesIO(self.valid)),
+            ))
+        self.assertTrue(result.restored)
+        self.assertFalse(result.history_modified)
+        self.assertFalse(result.quota_modified)
+        writer.assert_called_once_with(self.valid)
+        self.assertEqual(self.db.query(Asset).count(), before_assets)
+        self.assertEqual(self.db.query(RevisionAsset).count(), before_links)
+
+    def test_repair_rejects_bytes_that_do_not_match_revision_digest(self) -> None:
+        from contextlib import nullcontext
+        with patch.object(scene_router, "check_rate_scopes"), patch.object(
+            scene_router, "digest_lock", return_value=nullcontext()
+        ), patch.object(scene_router.storage, "put_bytes") as writer:
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                    "owner-a", self.db,
+                    UploadFile(filename="wrong.glb", file=io.BytesIO(b"wrong bytes")),
+                ))
+        self.assertEqual(ctx.exception.status_code, 422)
+        writer.assert_not_called()
+
+    def test_repair_cannot_target_another_owners_scene(self) -> None:
+        with patch.object(scene_router.storage, "put_bytes") as writer:
+            with self.assertRaises(HTTPException) as ctx:
+                asyncio.run(scene_router.repair_referenced_asset(
+                    "scene-owner-a", "assets/missing.glb", 1, self.missing_digest,
+                    "owner-b", self.db,
+                    UploadFile(filename="missing.glb", file=io.BytesIO(self.valid)),
+                ))
+        self.assertEqual(ctx.exception.status_code, 404)
+        writer.assert_not_called()
+
 
 
 if __name__ == "__main__":
