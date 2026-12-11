@@ -109,3 +109,8 @@ A production-grade collector must not be implemented as a simple
 
 Until those conditions and concurrency tests exist, the read-only audit plus
 manual maintenance-window procedure is the supported recovery path.
+
+
+## Owner-scoped referenced blob integrity audit
+
+For a single Scene, the Owner Console invokes the authenticated Cloud endpoint `POST /api/v1/scenes/{scene_id}/assets/integrity-audit` in pages of at most 50 distinct digests. This is separate from the global operations CLI audit: the API query is scoped to the authenticated Owner's Scene and reports the paths and revision numbers for each digest. It reads and hashes object bytes, is rate-limited per Owner+Scene, and performs no writes or deletion. If storage cannot be reached, the result is `unavailable`; operators must not treat that as proof of absence. The API does not repair assets.
