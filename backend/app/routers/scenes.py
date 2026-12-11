@@ -259,6 +259,58 @@ def list_scene_assets(
         })
         entry["revision_numbers"].add(revision_number)
 
+    current_revision = (
+        db.query(SceneRevision)
+        .filter(
+            SceneRevision.scene_id == scene_id,
+            SceneRevision.revision_number == scene.current_revision,
+        )
+        .one_or_none()
+        if scene.current_revision > 0 else None
+    )
+    current_links: dict[str, RevisionAsset] = {}
+    manifest_references: list[dict] = []
+    missing_revision_links: list[str] = []
+    missing_metadata_assets: list[str] = []
+    manifest_validation_error: str | None = None
+
+    if current_revision is not None:
+        try:
+            from packages.scene_pack.inrealm_scene_pack import validate_manifest
+
+            manifest = json.loads(current_revision.manifest_json)
+            manifest_paths = sorted(validate_manifest(manifest))
+            current_rows = (
+                db.query(RevisionAsset)
+                .filter(RevisionAsset.revision_id == current_revision.id)
+                .all()
+            )
+            current_links = {row.asset_path: row for row in current_rows}
+            uploaded_pairs = {(row.asset_path, row.sha256) for row in uploaded}
+            for path in manifest_paths:
+                link = current_links.get(path)
+                if link is None:
+                    missing_revision_links.append(path)
+                metadata_present = bool(
+                    link and (path, link.sha256) in uploaded_pairs
+                )
+                if link and not metadata_present:
+                    missing_metadata_assets.append(path)
+                manifest_references.append({
+                    "path": path,
+                    "sha256": link.sha256 if link else None,
+                    "revision_linked": link is not None,
+                    "upload_metadata_present": metadata_present,
+                })
+        except Exception as exc:
+            # Preserve the inventory even if persisted manifest metadata is
+            # unexpectedly invalid; surface the issue instead of hiding it.
+            manifest_validation_error = str(exc)
+
+    current_pairs = {
+        (path, row.sha256) for path, row in current_links.items()
+    }
+
     assets = [
         SceneAssetOut(
             path=entry["path"],
@@ -268,15 +320,21 @@ def list_scene_assets(
             uploaded_at=entry["uploaded_at"],
             referenced_by_revisions=sorted(entry["revision_numbers"]),
             referenced=bool(entry["revision_numbers"]),
+            current_revision_referenced=(entry["path"], entry["sha256"]) in current_pairs,
         )
         for _, entry in sorted(inventory.items(), key=lambda item: (item[0][0], item[0][1]))
     ]
     referenced_count = sum(asset.referenced for asset in assets)
     return SceneAssetInventoryOut(
         scene_id=scene_id,
+        current_revision=scene.current_revision,
         total_assets=len(assets),
         referenced_assets=referenced_count,
         unreferenced_assets=len(assets) - referenced_count,
+        manifest_references=manifest_references,
+        manifest_missing_revision_links=missing_revision_links,
+        manifest_missing_metadata_assets=missing_metadata_assets,
+        manifest_validation_error=manifest_validation_error,
         assets=assets,
     )
 
