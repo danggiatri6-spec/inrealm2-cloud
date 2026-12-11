@@ -95,6 +95,26 @@ def main() -> int:
         print("RevisionCompareOut is missing required comparison fields", file=sys.stderr)
         return 1
 
+    inventory_schema = schemas.get("SceneAssetInventoryOut", {})
+    inventory_properties = inventory_schema.get("properties", {})
+    required_inventory_fields = {
+        "scene_id", "current_revision", "total_assets", "referenced_assets",
+        "unreferenced_assets", "manifest_references",
+        "manifest_missing_revision_links", "manifest_missing_metadata_assets",
+        "manifest_validation_error", "assets",
+    }
+    if not required_inventory_fields.issubset(set(inventory_properties)):
+        print("SceneAssetInventoryOut is missing Manifest reconciliation fields", file=sys.stderr)
+        return 1
+    inventory_asset_schema = schemas.get("SceneAssetOut", {})
+    required_inventory_asset_fields = {
+        "path", "sha256", "size_bytes", "media_type", "referenced_by_revisions",
+        "referenced", "current_revision_referenced",
+    }
+    if not required_inventory_asset_fields.issubset(set(inventory_asset_schema.get("properties", {}))):
+        print("SceneAssetOut is missing current revision reference fields", file=sys.stderr)
+        return 1
+
     preview_schema = schemas.get("PreviewBootstrap", {})
     preview_assets = (
         preview_schema.get("properties", {})
