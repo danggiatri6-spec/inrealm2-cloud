@@ -119,6 +119,12 @@ OPENAPI_ERROR_RESPONSES = {
     ("GET", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
     ("PATCH", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
     ("POST", "/api/v1/scenes/{scene_id}/duplicate"): {401: "Owner authentication failed.", 404: "Scene not found."},
+    ("POST", "/api/v1/scenes/{scene_id}/assets/integrity-audit"): {
+        401: "Owner authentication failed.",
+        404: "Scene not found.",
+        429: "Scene asset integrity audit rate limit exceeded.",
+        503: "Distributed rate limiting or object storage is unavailable.",
+    },
     ("PUT", "/api/v1/scenes/{scene_id}/assets/{asset_path}"): {
         400: "Asset path or media type is invalid.",
         401: "Owner authentication failed.",
