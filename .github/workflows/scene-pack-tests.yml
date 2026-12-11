@@ -94,6 +94,19 @@ jobs:
           INREALM_ENV: test
           INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-standalone-smoke
         run: python -m unittest discover -s tests -p 'test_cloud_standalone.py' -v
+      - name: Export machine-readable OpenAPI contract
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-openapi-export
+        run: python scripts/export_openapi.py --output "${{ runner.temp }}/openapi-v1.json"
+      - name: Upload OpenAPI contract artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inrealm2-openapi-v1
+          path: ${{ runner.temp }}/openapi-v1.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Run Scene Pack and backend unit tests
         env:
           PYTHONPATH: ${{ github.workspace }}
