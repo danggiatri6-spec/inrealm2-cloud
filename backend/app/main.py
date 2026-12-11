@@ -142,6 +142,8 @@ OPENAPI_ERROR_RESPONSES = {
     ("POST", "/api/v1/gateways/{gateway_id}/revoke"): {401: "Owner authentication failed.", 404: "Gateway not found."},
     ("GET", "/api/v1/bindings"): {401: "Owner authentication failed."},
     ("POST", "/api/v1/bindings"): {401: "Owner authentication failed.", 404: "Gateway or Scene not found, or Gateway revoked."},
+    ("PATCH", "/api/v1/bindings/{binding_id}"): {401: "Owner authentication failed.", 404: "Binding not found."},
+    ("DELETE", "/api/v1/bindings/{binding_id}"): {401: "Owner authentication failed.", 404: "Binding not found."},
     ("POST", "/api/v1/sl/region-presence"): {
         401: "Gateway authentication failed.",
         404: "No eligible published Scene mapping exists.",
