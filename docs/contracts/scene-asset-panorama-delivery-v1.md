@@ -69,3 +69,10 @@ The LSL gateway may report presence only. It is never an authorization source.
 - `GET /api/v1/delivery/assets/{grant}` — serves only the exact asset pinned by that grant.
 
 This contract intentionally does not define avatar sessions, Avatar replication, locomotion, collision, or SL cache transfer.
+
+
+## 8. Owner-scoped blob integrity audit
+
+`POST /api/v1/scenes/{scene_id}/assets/integrity-audit` accepts an offset and a limit (1–50) and verifies the actual bytes for a bounded page of distinct digests referenced by that owned Scene's Asset and immutable RevisionAsset rows. The response groups each digest with its paths and referencing revisions and classifies it as `verified`, `missing`, `corrupt` or `unavailable`.
+
+The endpoint requires Owner authentication, returns 404 for a Scene outside the Owner's scope, and applies a per-owner/per-Scene rate limit. It reads object bytes but does not write database records or object storage. The response explicitly reports `read_only: true` and `deletion_performed: false`. A digest appearing in several paths or revisions is checked once per page. Operators should page through large inventories and treat `unavailable` as inconclusive, not as missing. No automatic repair or deletion is performed.
