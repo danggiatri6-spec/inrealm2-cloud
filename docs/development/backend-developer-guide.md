@@ -162,3 +162,8 @@ For each backend behavior change:
 ## 9. Production acceptance is separate from code completion
 
 A passing test suite is necessary but not sufficient. The current migration still requires real managed-service provisioning, TLS/IAM/bucket policy review, backup/restore drills, connection-pool and load tests, deployed Viewer/Cloud browser integration, LSL gateway integration, security review and rollback validation. Do not delete the old repository's backend implementation until the explicit migration acceptance gates are met.
+
+
+## Owner-scoped asset integrity audit
+
+The Owner API exposes `POST /api/v1/scenes/{scene_id}/assets/integrity-audit`. Request JSON accepts `offset` (default 0) and `limit` (default 50, maximum 50). The endpoint first resolves the Scene under the authenticated Owner ID, then rate-limits by Owner+Scene and checks a sorted page of distinct SHA-256 values referenced by that Scene's Asset and RevisionAsset rows. It reads actual object bytes through the configured storage adapter and verifies the digest. Results include per-digest paths, referencing revision numbers and one of four states: verified, missing, corrupt, unavailable. The endpoint is read-only; it does not modify the database or storage. Do not interpret unavailable as missing. Use bounded pages for large Scenes.
