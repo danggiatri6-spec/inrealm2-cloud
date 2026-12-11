@@ -274,6 +274,9 @@ def list_scene_assets(
     missing_metadata_assets: list[str] = []
     manifest_validation_error: str | None = None
 
+    if scene.current_revision > 0 and current_revision is None:
+        manifest_validation_error = "Current revision record is missing"
+
     if current_revision is not None:
         try:
             from packages.scene_pack.inrealm_scene_pack import validate_manifest
