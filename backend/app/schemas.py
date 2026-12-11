@@ -88,6 +88,24 @@ class RevisionCompareOut(BaseModel):
     assets_changed: list[RevisionAssetChange]
 
 
+class SceneAssetOut(BaseModel):
+    path: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int
+    media_type: str
+    uploaded_at: datetime | None = None
+    referenced_by_revisions: list[int]
+    referenced: bool
+
+
+class SceneAssetInventoryOut(BaseModel):
+    scene_id: str
+    total_assets: int
+    referenced_assets: int
+    unreferenced_assets: int
+    assets: list[SceneAssetOut]
+
+
 class GatewayCreate(BaseModel):
     label: str = Field(default="", max_length=160)
 
