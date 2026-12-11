@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..config import MAX_ASSET_BYTES
 from ..database import get_db
 from ..models import Asset, RevisionAsset, Scene, SceneRevision
-from ..schemas import RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
+from ..schemas import RevisionCompareOut, RevisionCreate, RevisionOut, SceneCreate, SceneOut, SceneUpdate
 from ..security import new_opaque_id, require_owner
 from .. import storage
 from ..services.asset_quota import register_asset
@@ -560,6 +560,97 @@ def restore_revision(
             manifest=restored_manifest,
             created_at=restored.created_at,
         )
+
+
+def _manifest_changed_paths(left: object, right: object, path: str = "") -> list[str]:
+    if type(left) is not type(right):
+        return [path or "/"]
+    if isinstance(left, dict):
+        changed: list[str] = []
+        keys = sorted(set(left) | set(right))
+        for key in keys:
+            escaped = str(key).replace("~", "~0").replace("/", "~1")
+            child = f"{path}/{escaped}"
+            if key not in left or key not in right:
+                changed.append(child)
+            else:
+                changed.extend(_manifest_changed_paths(left[key], right[key], child))
+        return changed
+    if isinstance(left, list):
+        if left == right:
+            return []
+        return [path or "/"]
+    return [] if left == right else [path or "/"]
+
+
+@router.get(
+    "/{scene_id}/revisions/{from_revision}/compare/{to_revision}",
+    response_model=RevisionCompareOut,
+)
+def compare_revisions(
+    scene_id: str,
+    from_revision: int,
+    to_revision: int,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> RevisionCompareOut:
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    if from_revision < 1 or to_revision < 1 or from_revision == to_revision:
+        raise HTTPException(status_code=422, detail="Two distinct positive revision numbers are required")
+
+    revisions = (
+        db.query(SceneRevision)
+        .filter(
+            SceneRevision.scene_id == scene_id,
+            SceneRevision.revision_number.in_([from_revision, to_revision]),
+        )
+        .all()
+    )
+    by_number = {row.revision_number: row for row in revisions}
+    if from_revision not in by_number or to_revision not in by_number:
+        raise HTTPException(status_code=404, detail="Revision not found")
+
+    left = by_number[from_revision]
+    right = by_number[to_revision]
+    left_manifest = json.loads(left.manifest_json)
+    right_manifest = json.loads(right.manifest_json)
+    left_assets = {
+        row.asset_path: row.sha256
+        for row in db.query(RevisionAsset).filter(RevisionAsset.revision_id == left.id).all()
+    }
+    right_assets = {
+        row.asset_path: row.sha256
+        for row in db.query(RevisionAsset).filter(RevisionAsset.revision_id == right.id).all()
+    }
+
+    added = [
+        {"path": path, "to_sha256": right_assets[path]}
+        for path in sorted(set(right_assets) - set(left_assets))
+    ]
+    removed = [
+        {"path": path, "from_sha256": left_assets[path]}
+        for path in sorted(set(left_assets) - set(right_assets))
+    ]
+    changed = [
+        {
+            "path": path,
+            "from_sha256": left_assets[path],
+            "to_sha256": right_assets[path],
+        }
+        for path in sorted(set(left_assets) & set(right_assets))
+        if left_assets[path] != right_assets[path]
+    ]
+    return RevisionCompareOut(
+        scene_id=scene_id,
+        from_revision=from_revision,
+        to_revision=to_revision,
+        manifest_changed_paths=_manifest_changed_paths(left_manifest, right_manifest),
+        assets_added=added,
+        assets_removed=removed,
+        assets_changed=changed,
+    )
 
 
 @router.get("/{scene_id}/revisions/{revision_number}", response_model=RevisionOut)
