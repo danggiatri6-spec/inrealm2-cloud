@@ -121,7 +121,7 @@ The avatar identifier is hashed for rate-limit scoping and ticket persistence; i
 - `revision_number`
 - `title`
 - `manifest`
-- `assets[]`: each entry has `path`, `sha256`, `url`, `media_type`.
+- `assets[]`: each entry is a typed `AssetGrantOut` with required `path`, 64-character lowercase hexadecimal `sha256`, `url`, and `media_type`.
 
 Ticket redemption is single-use and re-checks that the Scene is still published and has `unlisted` or `public` visibility. A ticket is not a permanent share permission.
 
