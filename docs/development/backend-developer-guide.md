@@ -12,7 +12,7 @@ The Cloud service is the authority for:
 - SL region-presence handoff and rate limiting;
 - persistence, schema migrations, health/readiness and maintenance/audit tasks.
 
-The Viewer is a separate public client. It receives only a one-time visitor ticket and the exact asset grants authorized for that preview. It must never receive owner/provisioning/gateway credentials. The LSL script is a gateway client; it is not the authority for Scene ownership or visitor authorization.
+The Owner Console can use the read-only `GET /api/v1/scenes/{scene_id}/assets` inventory to show uploaded content and revision references. It must not infer object-store integrity from that metadata response; storage presence and digest verification belong to the blob audit/reconciliation services. No asset deletion is exposed while immutable revision references remain a retention constraint.\n\nThe Viewer is a separate public client. It receives only a one-time visitor ticket and the exact asset grants authorized for that preview. It must never receive owner/provisioning/gateway credentials. The LSL script is a gateway client; it is not the authority for Scene ownership or visitor authorization.
 
 ## 2. Runtime composition
 
@@ -55,8 +55,8 @@ The route table is intentionally grouped by trust boundary, not a complete gener
 - `OwnerCredential`: owner-scoped API key hash, label and revocation state.
 - `Scene`: owner, title, visibility, status and current revision.
 - `SceneRevision`: immutable manifest snapshot and revision number.
-- `Asset`: Scene/path/content digest metadata.
-- `RevisionAsset`: immutable revision-to-path-to-digest mapping; this is the historical reference that protects old content.
+- `Asset`: Scene/path/content digest metadata, including uploads not yet published in a revision.
+- `RevisionAsset`: immutable revision-to-path-to-digest mapping; this is the historical reference that protects old content. The owner-scoped Scene asset inventory merges both tables and reports exact revision references.
 - `GatewayCredential` and `RegionBinding`: gateway identity/revocation and owner-managed region-to-Scene mapping. Binding mutations are owner-scoped through the parent Gateway; activation changes affect future presence handoffs, while Gateway revocation is the control that invalidates outstanding tickets and grants.
 - `PreviewTicket`: hashed one-time visitor ticket, Scene revision, hashed external avatar identifier, gateway and expiry.
 - `AssetGrant`: hashed short-lived bearer grant bound to gateway, Scene, revision, path and digest.
