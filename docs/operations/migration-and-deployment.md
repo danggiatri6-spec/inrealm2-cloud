@@ -155,7 +155,7 @@ The following source-level checks were performed against the Viewer PR head and 
 
 ### Outstanding integration risks
 
-- Cloud production configuration currently checks that `INREALM_PUBLIC_BASE_URL` and `INREALM_VIEWER_BASE_URL` start with `https://`, but does not yet parse and enforce that they are origin-only URLs without credentials, path, query or fragment. Configure bare origins only; add strict startup validation and tests before production.
+- Cloud production configuration now parses `INREALM_PUBLIC_BASE_URL` and `INREALM_VIEWER_BASE_URL` and rejects credentials, non-root paths, queries, fragments, malformed ports and non-HTTPS schemes. Production CORS entries are separately validated as exact HTTPS origins without credentials, paths, queries or fragments. Unit coverage is in `tests/test_public_origin_validation.py`; the change is awaiting CI.
 - The Viewer has only been source-audited. A real browser test must verify Cloud CORS preflight and GET from the separately hosted Viewer origin, ticket redemption, environment/model asset delivery, digest verification, expiry, replay rejection and Gateway revocation.
 - The LSL script has only been source-audited. A real SL region test must verify region-corner serialization, explicit region binding, viewer confirmation behavior, retry behavior and the deployed HTTPS endpoint.
 - The Viewer currently imports Three.js modules from a pinned public CDN. Before production, decide whether to self-host and pin the viewer runtime assets, and apply the project's supply-chain review policy.
