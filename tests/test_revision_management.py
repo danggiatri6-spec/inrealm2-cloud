@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 
 from backend.app.database import Base, get_db
 from backend.app.main import app
-from backend.app.models import RevisionAsset, Scene, SceneRevision
+from backend.app.models import Asset, RevisionAsset, Scene, SceneRevision
 
 
 def minimal_glb() -> bytes:
@@ -135,6 +135,61 @@ class RevisionManagementApiTests(unittest.TestCase):
             headers=self.foreign_headers,
         )
         self.assertEqual(denied.status_code, 404)
+
+    def test_asset_inventory_reports_immutable_revision_references_and_unreferenced_uploads(self) -> None:
+        unused_bytes = b"not-yet-published"
+        unused_digest = sha256(unused_bytes).hexdigest()
+        with self.Session() as db:
+            db.add_all([
+                Asset(
+                    scene_id=self.scene_id,
+                    asset_path="assets/models/cube.glb",
+                    sha256=self.digest,
+                    size_bytes=len(self.glb),
+                    media_type="model/gltf-binary",
+                ),
+                Asset(
+                    scene_id=self.scene_id,
+                    asset_path="assets/textures/draft.png",
+                    sha256=unused_digest,
+                    size_bytes=len(unused_bytes),
+                    media_type="image/png",
+                ),
+            ])
+            db.commit()
+
+        response = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/assets",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["total_assets"], 2)
+        self.assertEqual(data["referenced_assets"], 1)
+        self.assertEqual(data["unreferenced_assets"], 1)
+        by_digest = {row["sha256"]: row for row in data["assets"]}
+        self.assertEqual(by_digest[self.digest]["referenced_by_revisions"], [1])
+        self.assertTrue(by_digest[self.digest]["referenced"])
+        self.assertEqual(by_digest[unused_digest]["referenced_by_revisions"], [])
+        self.assertFalse(by_digest[unused_digest]["referenced"])
+
+        foreign = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/assets",
+            headers=self.foreign_headers,
+        )
+        self.assertEqual(foreign.status_code, 404)
+
+    def test_asset_inventory_includes_historical_link_even_without_asset_metadata_row(self) -> None:
+        response = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/assets",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        data = response.json()
+        self.assertEqual(data["total_assets"], 1)
+        self.assertEqual(data["assets"][0]["path"], "assets/models/cube.glb")
+        self.assertEqual(data["assets"][0]["referenced_by_revisions"], [1])
+        self.assertIsNone(data["assets"][0]["uploaded_at"])
 
     def test_compare_reports_manifest_and_asset_changes(self) -> None:
         response = self.client.get(
