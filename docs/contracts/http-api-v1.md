@@ -196,7 +196,7 @@ FastAPI serves the live OpenAPI document at `/openapi.json` (Swagger UI is at `/
 python scripts/export_openapi.py
 ```
 
-This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI currently exports the live schema as a 14-day workflow artifact and checks that the required Viewer/Owner operations remain present with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
+This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI currently exports the live schema as a 14-day workflow artifact and checks that all 16 documented API route paths remain present (including owner-credential and gateway revocation, Scene duplication and revision retrieval) with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
 
 ```bash
 python scripts/export_openapi.py --check
