@@ -138,3 +138,27 @@ The audit reads current assets, immutable revision assets, owner/digest ledger r
 Run `python scripts/audit_owner_quota.py` against the configured database before and after migrations, restore drills, or any future asset-retention change. The command compares the union of current `assets` and immutable `revision_assets` (joined back to each Scene owner) with `owner_asset_blobs`, then compares each owner's `owner_storage_usage.used_bytes` with the sum of that owner's ledger rows. It reports conflicting sizes for one owner/digest, missing or unexpected ledger rows, size mismatches, missing usage rows, total drift, and owners already over quota.
 
 The command is strictly read-only: it does not repair counters, create ledger rows, delete stale rows, or change object storage. A database query failure aborts the report. Investigate and reconcile any finding using a separately reviewed migration or repair procedure after taking a backup; do not edit quota counters manually while uploads are active. The report checks logical accounting consistency, not whether the underlying S3/local object exists or its bytes match the digest; use the separate blob audit and an object-integrity verification for those questions. The audit is suitable for restored/test databases and can be run against production with a read-only database role that can select the four relevant tables.
+
+
+## Cross-repository integration audit — 2026-12-11
+
+The following source-level checks were performed against the Viewer PR head and Cloud migration PR head. These are code inspections, not a deployed browser/SL acceptance test.
+
+### Verified integration path
+
+1. The SL gateway posts `region_name`, `region_corner`, `gateway_owner_id` and `avatar_id` to `POST /api/v1/sl/region-presence`, authenticating with `X-InRealm-Gateway`.
+2. Cloud derives Gateway identity from that credential, resolves an enabled binding, checks Scene ownership/publication/visibility/current revision, and returns `avatar_id` plus a Viewer URL containing an opaque ticket.
+3. The Viewer reads its deployment-time `inrealm-cloud-api-base` meta value and redeems `GET /api/v1/preview/{ticket}` against that Cloud origin.
+4. The bootstrap returns `scene_id`, `revision_number`, `title`, `manifest` and absolute asset-grant URLs.
+5. The Viewer restricts asset URLs to the configured Cloud origin and delivery path, rejects URL credentials/query/fragment and redirects, uses `cache: no-store`, and verifies SHA-256 before decoding.
+6. Cloud re-checks Gateway revocation and immutable revision/path/digest scope on asset delivery. Owner, Provisioning and Gateway credentials are not sent by the public Viewer.
+
+### Outstanding integration risks
+
+- Cloud production configuration currently checks that `INREALM_PUBLIC_BASE_URL` and `INREALM_VIEWER_BASE_URL` start with `https://`, but does not yet parse and enforce that they are origin-only URLs without credentials, path, query or fragment. Configure bare origins only; add strict startup validation and tests before production.
+- The Viewer has only been source-audited. A real browser test must verify Cloud CORS preflight and GET from the separately hosted Viewer origin, ticket redemption, environment/model asset delivery, digest verification, expiry, replay rejection and Gateway revocation.
+- The LSL script has only been source-audited. A real SL region test must verify region-corner serialization, explicit region binding, viewer confirmation behavior, retry behavior and the deployed HTTPS endpoint.
+- The Viewer currently imports Three.js modules from a pinned public CDN. Before production, decide whether to self-host and pin the viewer runtime assets, and apply the project's supply-chain review policy.
+- The current Viewer logs model-load errors and continues rendering other content. Browser acceptance must distinguish optional model failures from a fully successful preview; telemetry must not capture ticket or asset-grant URLs.
+
+No production deployment, live SL test, browser acceptance test, PR merge, or legacy backend deletion is implied by this source audit.
