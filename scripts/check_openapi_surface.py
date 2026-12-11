@@ -30,6 +30,7 @@ REQUIRED_OPERATIONS = {
     "/api/v1/scenes/{scene_id}/assets/{asset_path}": {"put"},
     "/api/v1/scenes/{scene_id}/revisions": {"get", "post"},
     "/api/v1/scenes/{scene_id}/revisions/{revision_number}": {"get"},
+    "/api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}": {"get"},
     "/api/v1/scenes/{scene_id}/revisions/{revision_number}/restore": {"post"},
     "/api/v1/gateways": {"get", "post"},
     "/api/v1/gateways/{gateway_id}/revoke": {"post"},
@@ -86,6 +87,13 @@ def main() -> int:
                 return 1
 
     schemas = document.get("components", {}).get("schemas", {})
+    compare_schema = schemas.get("RevisionCompareOut", {})
+    compare_properties = compare_schema.get("properties", {})
+    required_compare_fields = {"scene_id", "from_revision", "to_revision", "manifest_changed_paths", "assets_added", "assets_removed", "assets_changed"}
+    if not required_compare_fields.issubset(set(compare_properties)):
+        print("RevisionCompareOut is missing required comparison fields", file=sys.stderr)
+        return 1
+
     preview_schema = schemas.get("PreviewBootstrap", {})
     preview_assets = (
         preview_schema.get("properties", {})
@@ -121,6 +129,7 @@ def main() -> int:
         ("POST", "/api/v1/scenes/{scene_id}/revisions"): {"401", "404", "409", "422", "503"},
         ("GET", "/api/v1/scenes/{scene_id}/revisions"): {"401", "404"},
         ("GET", "/api/v1/scenes/{scene_id}/revisions/{revision_number}"): {"401", "404"},
+        ("GET", "/api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}"): {"401", "404", "422"},
         ("POST", "/api/v1/scenes/{scene_id}/revisions/{revision_number}/restore"): {"401", "404", "409", "422", "503"},
         ("POST", "/api/v1/gateways"): {"401"},
         ("GET", "/api/v1/gateways"): {"401"},
