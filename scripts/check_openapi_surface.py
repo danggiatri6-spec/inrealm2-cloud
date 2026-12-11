@@ -9,11 +9,15 @@ from pathlib import Path
 
 REQUIRED_OPERATIONS = {
     "/api/v1/admin/owners": {"post"},
+    "/api/v1/admin/owners/{credential_id}/revoke": {"post"},
     "/api/v1/scenes": {"get", "post"},
     "/api/v1/scenes/{scene_id}": {"get", "patch"},
+    "/api/v1/scenes/{scene_id}/duplicate": {"post"},
     "/api/v1/scenes/{scene_id}/assets/{asset_path}": {"put"},
     "/api/v1/scenes/{scene_id}/revisions": {"post"},
+    "/api/v1/scenes/{scene_id}/revisions/{revision_number}": {"get"},
     "/api/v1/gateways": {"get", "post"},
+    "/api/v1/gateways/{gateway_id}/revoke": {"post"},
     "/api/v1/bindings": {"get", "post"},
     "/api/v1/sl/region-presence": {"post"},
     "/api/v1/preview/{ticket}": {"get"},
