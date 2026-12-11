@@ -206,3 +206,14 @@ class AssetIntegrityAuditOut(BaseModel):
     read_only: bool
     deletion_performed: bool
     assets: list[AssetIntegrityAuditItem]
+
+
+class AssetRepairOut(BaseModel):
+    scene_id: str
+    asset_path: str
+    revision_number: int = Field(ge=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: int = Field(ge=0)
+    restored: bool
+    history_modified: bool
+    quota_modified: bool
