@@ -46,7 +46,8 @@ class ReportOnlyBlobCollectorTests(unittest.TestCase):
         return intent
 
     def test_old_failed_unreferenced_blob_is_reported_not_deleted(self) -> None:
-        digest = "a" * 64
+        import hashlib
+        digest = hashlib.sha256(b"data").hexdigest()
         self.add_intent(digest)
         with patch("backend.app.services.blob_collector.storage.get_bytes", return_value=b"data") as read:
             result = report_intent_backed_orphans(self.db, now=self.now)
