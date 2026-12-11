@@ -192,8 +192,6 @@ app.include_router(gateways.router)
 app.include_router(sl.router)
 app.include_router(preview.router)
 
-# All route definitions must be registered before mutating the generated schema.
-_add_openapi_error_descriptions()
 
 
 @app.exception_handler(Exception)
@@ -281,3 +279,7 @@ def root():
         "readiness": "/api/health/ready",
         "viewer": "separately hosted client",
     }
+
+
+# Run only after every router and health endpoint has been registered.
+_add_openapi_error_descriptions()
