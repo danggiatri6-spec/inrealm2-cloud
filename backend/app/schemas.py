@@ -72,6 +72,22 @@ class RevisionOut(BaseModel):
     created_at: datetime
 
 
+class RevisionAssetChange(BaseModel):
+    path: str
+    from_sha256: str | None = None
+    to_sha256: str | None = None
+
+
+class RevisionCompareOut(BaseModel):
+    scene_id: str
+    from_revision: int
+    to_revision: int
+    manifest_changed_paths: list[str]
+    assets_added: list[RevisionAssetChange]
+    assets_removed: list[RevisionAssetChange]
+    assets_changed: list[RevisionAssetChange]
+
+
 class GatewayCreate(BaseModel):
     label: str = Field(default="", max_length=160)
 
