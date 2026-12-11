@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.openapi.utils import get_openapi
 from sqlalchemy import text
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,83 @@ from .services.rate_limit import _get_redis
 from .services.digest_lock import DigestLockUnavailable
 
 app = FastAPI(title="InRealm2 Cloud API", version="1.0.0")
+
+
+def _openapi_with_auth_schemes() -> dict:
+    """Publish the real credential alternatives as OpenAPI security requirements."""
+    if app.openapi_schema:
+        return app.openapi_schema
+
+    schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    schema.setdefault("components", {}).setdefault("securitySchemes", {}).update(
+        {
+            "OwnerApiKey": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-API-Key",
+                "description": "Owner API key.",
+            },
+            "OwnerBearer": {
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "opaque",
+                "description": "Owner API key supplied as a Bearer token.",
+            },
+            "ProvisioningKey": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-InRealm-Provisioning-Key",
+                "description": "Privileged provisioning credential; server-side use only.",
+            },
+            "GatewayToken": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-InRealm-Gateway",
+                "description": "SL region gateway credential.",
+            },
+        }
+    )
+
+    for path, path_item in schema.get("paths", {}).items():
+        for method, operation in path_item.items():
+            if method.lower() not in {"get", "post", "put", "patch", "delete"}:
+                continue
+
+            security = None
+            if path.startswith("/api/v1/admin/owners"):
+                security = [{"ProvisioningKey": []}]
+            elif path == "/api/v1/sl/region-presence":
+                security = [{"GatewayToken": []}]
+            elif (
+                path.startswith("/api/v1/scenes")
+                or path.startswith("/api/v1/gateways")
+                or path.startswith("/api/v1/bindings")
+            ):
+                # OpenAPI list entries are alternatives (OR), not cumulative (AND).
+                security = [{"OwnerApiKey": []}, {"OwnerBearer": []}]
+
+            if security is not None:
+                operation["security"] = security
+                operation["parameters"] = [
+                    parameter
+                    for parameter in operation.get("parameters", [])
+                    if not (
+                        parameter.get("in") == "header"
+                        and parameter.get("name", "").lower()
+                        in {
+                            "authorization",
+                            "x-api-key",
+                            "x-inrealm-provisioning-key",
+                            "x-inrealm-gateway",
+                        }
+                    )
+                ]
+
+    app.openapi_schema = schema
+    return app.openapi_schema
+
+
+app.openapi = _openapi_with_auth_schemes
 
 app.add_middleware(
     CORSMiddleware,
