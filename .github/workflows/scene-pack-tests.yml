@@ -99,7 +99,9 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend
           INREALM_ENV: test
           INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-openapi-export
-        run: python scripts/export_openapi.py --output "${{ runner.temp }}/openapi-v1.json"
+        run: |
+          python scripts/export_openapi.py --output "${{ runner.temp }}/openapi-v1.json"
+          python scripts/check_openapi_surface.py "${{ runner.temp }}/openapi-v1.json"
       - name: Upload OpenAPI contract artifact
         uses: actions/upload-artifact@v4
         with:
