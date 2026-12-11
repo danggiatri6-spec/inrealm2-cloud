@@ -36,6 +36,8 @@ Owner credentials are tenant-scoped. Cloud must verify that the referenced Scene
 | `POST /api/v1/gateways/{gateway_id}/revoke` | Owner | No body | 200 `GatewayOut` | Revoke gateway; token is null |
 | `POST /api/v1/bindings` | Owner | `BindingCreate` JSON | 201 `BindingOut` | Bind an owned gateway to an owned Scene |
 | `GET /api/v1/bindings` | Owner | None | 200 array of `BindingOut` | List bindings for owned gateways |
+| `PATCH /api/v1/bindings/{binding_id}` | Owner | `BindingUpdate` JSON | 200 `BindingOut` | Enable or disable an owned binding |
+| `DELETE /api/v1/bindings/{binding_id}` | Owner | No body | 204 empty | Delete an owned binding |
 | `POST /api/v1/sl/region-presence` | Gateway | `RegionPresenceRequest` JSON | 200 `RegionPresenceResponse` | Resolve region binding and issue Viewer handoff URL |
 | `GET /api/v1/preview/{ticket}` | One-time ticket | None | 200 `PreviewBootstrap` | Redeem ticket and issue asset grants |
 | `GET /api/v1/delivery/assets/{grant}` | Asset grant | None | 200 raw bytes | Deliver exact authorized asset bytes |
@@ -98,7 +100,7 @@ Do not assume a successful upload automatically publishes a revision. Upload and
 
 `BindingCreate`: `gateway_id`, `scene_id`, `region_name` (default empty), `region_corner` (default empty), `enabled` (default true).
 
-`BindingOut`: `id`, `gateway_id`, `scene_id`, `region_name`, `region_corner`, `enabled`.
+`BindingUpdate`: required boolean `enabled`; this endpoint intentionally changes only activation state, not the Gateway, Scene or region identity.\n\n`BindingOut`: `id`, `gateway_id`, `scene_id`, `region_name`, `region_corner`, `enabled`.\n\n`PATCH /bindings/{binding_id}` and `DELETE /bindings/{binding_id}` resolve ownership through the associated Gateway and return 404 for both missing and foreign-tenant bindings. Disabling a binding prevents future SL presence handoffs but does not revoke already-issued preview tickets or asset grants; those remain governed by their normal expiry and Gateway/Scene authorization checks. Deleting a binding has the same forward-only effect. Revoke the Gateway when immediate invalidation of its outstanding tickets and grants is required.
 
 The current region matcher considers only enabled bindings for the authenticated Gateway. A non-empty `region_name` must match the request's region name case-insensitively after trimming whitespace; an empty name is a wildcard. A non-empty `region_corner` must match the request corner; an empty corner is a wildcard. Vector-like corners such as `<x,y,z>` are parsed numerically and rounded to three decimal places before comparison. If multiple bindings match, the most specific match (name plus corner before name-only before fully wildcard) wins; ties use the greatest binding ID. Prefer explicit name and corner values for production SL mappings rather than wildcard bindings.
 
@@ -188,7 +190,7 @@ The current implementation/documentation still needs:
 - a generated, versioned OpenAPI artifact and CI drift check;
 - stable machine-readable error codes/request IDs across all exception paths (the `ErrorEnvelope` schema exists but is not yet uniformly emitted);
 - explicit pagination and filtering conventions for growing owner lists;
-- an owner-facing API for updating/deleting bindings and gateway rotation (not currently present in this route inventory);
+- an owner-facing API for editing binding region identity and gateway token rotation; enable/disable and deletion are now implemented.
 - browser E2E tests against independently deployed HTTPS Viewer and Cloud origins.
 
 ## 8. Machine-readable contract and drift control
@@ -199,7 +201,7 @@ FastAPI serves the live OpenAPI document at `/openapi.json` (Swagger UI is at `/
 python scripts/export_openapi.py
 ```
 
-This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI exports the live schema as a 14-day workflow artifact and checks all 16 documented API route paths plus the four authentication security schemes and their per-operation assignments with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
+This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI exports the live schema as a 14-day workflow artifact and checks all 17 documented API route paths plus the four authentication security schemes and their per-operation assignments with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
 
 ```bash
 python scripts/export_openapi.py --check
