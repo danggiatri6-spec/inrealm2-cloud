@@ -121,3 +121,63 @@ For a single Scene, the Owner Console invokes the authenticated Cloud endpoint `
 A missing or corrupt object may be restored only from bytes that reproduce an existing immutable `RevisionAsset` reference exactly. Use the Owner-authenticated Scene repair endpoint from the Owner Console, supplying the Scene ID, historical asset path, revision number, expected SHA-256 and replacement file. Cloud verifies Owner/Scene scope, the exact historical tuple, recorded byte size and recomputed SHA-256 before writing under the shared digest lock. It then reads back and verifies the object.
 
 The operation does not alter revision history, asset metadata rows or quota accounting. It is not a general-purpose overwrite endpoint: bytes with any different digest or size are rejected before object storage is modified. If the original bytes are unavailable, the historical revision remains unresolved; do not create substitute bytes or rewrite its digest. Re-run the integrity audit after repair. Deletion remains a separate manual-review process and is not exposed by this repair API.
+
+## Production S3-compatible storage acceptance gate
+
+The application configuration selects the bucket and optional endpoint; it does
+not prove that the bucket is private, that IAM is least-privilege, or that backup
+and versioning controls are enabled. The adapter uses the standard boto3
+credential provider chain. Do not put access keys, secret keys, session tokens,
+KMS material, bucket credentials, or customer data in the repository, issue
+comments, CI logs, or this runbook.
+
+Before any production repair or upload is authorized, an operator and reviewer
+must record and verify all of the following in the approved operations system
+(not in Git):
+
+1. **Target identity:** cloud account/project, provider, region, bucket name,
+   endpoint (if non-AWS), and configured object prefix. Confirm the application
+   environment is the intended production environment and that the bucket is
+   dedicated/approved for this service. Do not infer these values from code.
+2. **Private access:** public access blocks are enabled; bucket policy denies
+   anonymous/public reads and insecure transport; objects are not made public
+   through ACLs; object ownership and access logging follow the provider's
+   recommended private-bucket model.
+3. **Encryption:** default encryption at rest is enabled. If a customer-managed
+   KMS key is used, verify the workload identity has only the required key
+   permissions and that key recovery/rotation procedures are documented.
+4. **Workload identity and IAM:** use the hosting platform's workload identity
+   or role-based credentials where available, not long-lived static keys.
+   Scope permissions to the intended bucket/prefix and required operations
+   (GetObject, PutObject, and HeadObject); add only provider-required bucket-level
+   or KMS permissions after review. The runtime does not need broad bucket
+   administration or object deletion for normal application operation. Confirm
+   credential rotation and revocation procedures.
+5. **Transport and endpoint:** use the provider's trusted HTTPS endpoint.
+   INREALM_S3_ENDPOINT_URL, when configured in production, is required by
+   application validation to begin with https://; confirm certificate
+   validation is not bypassed by infrastructure configuration.
+6. **Recovery controls:** enable and verify object versioning or an equivalent
+   recoverable backup mechanism, retention/restore procedures, and audit logs
+   for object reads/writes and policy changes. Do not configure automatic
+   expiration/deletion on the content-addressed asset prefix.
+7. **Controlled live drill:** use an explicitly approved non-customer test Scene
+   and immutable revision whose exact original bytes are retained. First verify
+   the target identity and backup state. Exercise the Owner-scoped repair path
+   only with those exact historical bytes, then run the integrity audit and
+   independently verify the object key, byte count and SHA-256 using approved
+   provider tooling. Confirm audit events were recorded and restore the test
+   Scene's operational state. Never invent replacement bytes or overwrite an
+   unrelated digest.
+8. **Evidence and sign-off:** record environment, provider, bucket/prefix
+   identifier, workload identity (not credentials), policy review, encryption,
+   versioning/backup evidence, test Scene/revision, digest, byte count, audit
+   result, operator, reviewer and timestamp. Store evidence in the approved
+   restricted operations system.
+
+The current automated S3 adapter regression uses an in-memory S3-compatible
+double. It is not evidence that any real provider, bucket, IAM policy, KMS key,
+network path, versioning configuration, or audit trail works. Until the live
+drill and review above are complete, mark production object-store acceptance
+**not verified** and do not claim production readiness.
+
