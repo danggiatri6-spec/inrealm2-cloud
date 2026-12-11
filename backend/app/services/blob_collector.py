@@ -7,6 +7,7 @@ by every reference-creating path.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import hashlib
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -24,6 +25,7 @@ def report_intent_backed_orphans(
     now: datetime | None = None,
     grace_period: timedelta = DEFAULT_GRACE_PERIOD,
     max_candidates: int = 100,
+    after_digest: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return a read-only report; never delete or mutate a blob or intent."""
     if grace_period <= timedelta(0):
@@ -34,13 +36,12 @@ def report_intent_backed_orphans(
     if db.bind is not None and db.bind.dialect.name == "sqlite" and current.tzinfo is not None:
         current = current.replace(tzinfo=None)
     cutoff = current - grace_period
-    candidate_rows = (
-        db.query(BlobUploadIntent.sha256)
-        .distinct()
-        .order_by(BlobUploadIntent.sha256)
-        .limit(max_candidates)
-        .all()
-    )
+    if after_digest is not None and (len(after_digest) != 64 or any(c not in "0123456789abcdef" for c in after_digest)):
+        raise ValueError("after_digest must be a lowercase SHA-256 digest")
+    candidate_query = db.query(BlobUploadIntent.sha256).distinct()
+    if after_digest is not None:
+        candidate_query = candidate_query.filter(BlobUploadIntent.sha256 > after_digest)
+    candidate_rows = candidate_query.order_by(BlobUploadIntent.sha256).limit(max_candidates).all()
     report: list[dict[str, Any]] = []
 
     for (digest,) in candidate_rows:
@@ -108,6 +109,15 @@ def report_intent_backed_orphans(
                     continue
                 if payload is None:
                     report.append({"sha256": digest, "status": "object_missing"})
+                    continue
+                actual_digest = hashlib.sha256(payload).hexdigest()
+                if actual_digest != digest:
+                    report.append({
+                        "sha256": digest,
+                        "status": "content_hash_mismatch",
+                        "actual_sha256": actual_digest,
+                        "size_bytes": len(payload),
+                    })
                     continue
 
                 # This is a candidate for human review only. The function
