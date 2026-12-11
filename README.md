@@ -62,4 +62,8 @@ The response contains a random `api_key` shown once. Store it securely. The data
 
 Never expose the provisioning key to the Viewer or browser. Never commit it to source control. Production schema changes must be applied with `alembic upgrade head` before deploying the application version. Production uses PostgreSQL, Redis and private S3-compatible object storage; local SQLite/filesystem storage is for development and tests only.
 
+## Documentation
+
+Start at [docs/README.md](docs/README.md). The [backend developer guide](docs/development/backend-developer-guide.md) describes the route groups, data model, critical transaction flows, security boundaries and test strategy.
+
 See [Cloud Migration and Deployment Boundary](docs/operations/migration-and-deployment.md) for migration scope, deployment boundary, known limitations and deletion acceptance gates.
