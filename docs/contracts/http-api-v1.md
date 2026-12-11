@@ -29,8 +29,8 @@ Owner credentials are tenant-scoped. Cloud must verify that the referenced Scene
 | `PATCH /api/v1/scenes/{scene_id}` | Owner | `SceneUpdate` JSON | 200 `SceneOut` | Update title, description, visibility or status |
 | `POST /api/v1/scenes/{scene_id}/duplicate` | Owner | No body | 201 `SceneOut` | Duplicate Scene and its current immutable revision/assets |
 | `PUT /api/v1/scenes/{scene_id}/assets/{asset_path}` | Owner | Multipart field `file` | 200 JSON asset metadata | Upload/replace a Scene asset at a normalized relative path |
-| `POST /api/v1/scenes/{scene_id}/revisions` | Owner | `RevisionCreate` JSON | 201 `RevisionOut` | Validate manifest and create immutable revision |
-| `GET /api/v1/scenes/{scene_id}/revisions/{revision_number}` | Owner | None | 200 `RevisionOut` | Read an immutable revision |
+| `POST /api/v1/scenes/{scene_id}/revisions` | Owner | `RevisionCreate` JSON | 201 `RevisionOut` | Validate manifest and create immutable revision |\n| `GET /api/v1/scenes/{scene_id}/revisions` | Owner | None | 200 array of `RevisionOut` | List immutable revision history, newest first |
+| `GET /api/v1/scenes/{scene_id}/revisions/{revision_number}` | Owner | None | 200 `RevisionOut` | Read an immutable revision |\n| `POST /api/v1/scenes/{scene_id}/revisions/{revision_number}/restore` | Owner | No body | 201 `RevisionOut` | Restore a historical revision by creating a new immutable revision |
 | `POST /api/v1/gateways` | Owner | `GatewayCreate` JSON | 201 `GatewayOut` | Create gateway; token appears only in this response |
 | `GET /api/v1/gateways` | Owner | None | 200 array of `GatewayOut` | List owned gateways; token is null |
 | `POST /api/v1/gateways/{gateway_id}/revoke` | Owner | No body | 200 `GatewayOut` | Revoke gateway; token is null |
@@ -78,7 +78,7 @@ This inventory is based on the current route modules. Exact validation details a
 
 `RevisionOut`: `scene_id`, `revision_number`, `manifest` object, `created_at`.
 
-The manifest is validated by the shared Scene Pack v1 validator. Every referenced asset must exist for the Scene. Model assets are additionally checked for self-contained glTF/GLB content at revision creation. The revision stores an immutable manifest and immutable path-to-digest asset links.
+The manifest is validated by the shared Scene Pack v1 validator. Every referenced asset must exist for the Scene. Model assets are additionally checked for self-contained glTF/GLB content at revision creation. The revision stores an immutable manifest and immutable path-to-digest asset links. `GET /scenes/{scene_id}/revisions` returns the history newest first. Restore never rewrites or moves the current revision pointer backwards: it validates the selected historical manifest and its exact immutable asset snapshot, confirms referenced bytes still exist (and revalidates model payloads), then creates a new revision number with copied historical digest links. For example, restoring revision 2 when the current revision is 5 creates revision 6; revisions 2–5 remain unchanged. A missing/corrupt historical asset prevents restore.
 
 ### 3.4 Asset upload
 
@@ -189,7 +189,7 @@ See the [Viewer developer guide](https://github.com/danggiatri6-spec/inrealm2/bl
 The current implementation/documentation still needs:
 - a generated, versioned OpenAPI artifact and CI drift check;
 - stable machine-readable error codes/request IDs across all exception paths (the `ErrorEnvelope` schema exists but is not yet uniformly emitted);
-- explicit pagination and filtering conventions for growing owner lists;
+- explicit pagination and filtering conventions for growing owner lists;\n- a richer visual revision diff and a dedicated restore preview/confirmation UI;
 - an owner-facing API for editing binding region identity and gateway token rotation; enable/disable and deletion are now implemented.
 - browser E2E tests against independently deployed HTTPS Viewer and Cloud origins.
 
@@ -201,7 +201,7 @@ FastAPI serves the live OpenAPI document at `/openapi.json` (Swagger UI is at `/
 python scripts/export_openapi.py
 ```
 
-This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI exports the live schema as a 14-day workflow artifact and checks all 17 documented API route paths plus the four authentication security schemes and their per-operation assignments with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
+This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. CI exports the live schema as a 14-day workflow artifact and checks all 18 documented API route paths plus the four authentication security schemes and their per-operation assignments with `scripts/check_openapi_surface.py`. To verify a checked-in artifact against the current route and Pydantic schema definitions once the generated JSON is committed, run:
 
 ```bash
 python scripts/export_openapi.py --check
