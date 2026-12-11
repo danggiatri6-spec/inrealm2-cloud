@@ -114,3 +114,10 @@ manual maintenance-window procedure is the supported recovery path.
 ## Owner-scoped referenced blob integrity audit
 
 For a single Scene, the Owner Console invokes the authenticated Cloud endpoint `POST /api/v1/scenes/{scene_id}/assets/integrity-audit` in pages of at most 50 distinct digests. This is separate from the global operations CLI audit: the API query is scoped to the authenticated Owner's Scene and reports the paths and revision numbers for each digest. It reads and hashes object bytes, is rate-limited per Owner+Scene, and performs no writes or deletion. If storage cannot be reached, the result is `unavailable`; operators must not treat that as proof of absence. The API does not repair assets.
+
+
+## Immutable referenced-object repair
+
+A missing or corrupt object may be restored only from bytes that reproduce an existing immutable `RevisionAsset` reference exactly. Use the Owner-authenticated Scene repair endpoint from the Owner Console, supplying the Scene ID, historical asset path, revision number, expected SHA-256 and replacement file. Cloud verifies Owner/Scene scope, the exact historical tuple, recorded byte size and recomputed SHA-256 before writing under the shared digest lock. It then reads back and verifies the object.
+
+The operation does not alter revision history, asset metadata rows or quota accounting. It is not a general-purpose overwrite endpoint: bytes with any different digest or size are rejected before object storage is modified. If the original bytes are unavailable, the historical revision remains unresolved; do not create substitute bytes or rewrite its digest. Re-run the integrity audit after repair. Deletion remains a separate manual-review process and is not exposed by this repair API.
