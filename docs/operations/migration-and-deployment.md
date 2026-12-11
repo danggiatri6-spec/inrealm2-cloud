@@ -90,8 +90,8 @@ This is a source migration baseline, not a production release. The following req
 
 ## Acceptance gates before deleting backend code from `inrealm2`
 
-- [ ] Cloud CI passes for all backend and Scene Pack tests, including Alembic bootstrap.
-- [ ] Cloud API starts independently without `web/viewer` or `web/owner` directories.
+- [x] Cloud CI passes for all backend and Scene Pack tests, including Alembic bootstrap. Verified by push workflow run #506 (`48734197634`) on the migration branch; all jobs and steps completed successfully.
+- [x] Cloud API starts independently without `web/viewer` or `web/owner` directories. Verified by the standalone Cloud API startup/route-surface test in workflow run #506.
 - [ ] Liveness/readiness, owner provisioning/auth/revocation, Scene CRUD, revisions, asset upload/delivery, gateway create/revoke, SL presence handoff, and post-revocation invalidation of previously issued preview tickets and asset grants pass integration tests.
 - [ ] PostgreSQL migration, backup/restore and concurrent access tests pass.
 - [ ] Redis-backed rate-limit tests pass and production Redis connectivity/load tests are completed.
