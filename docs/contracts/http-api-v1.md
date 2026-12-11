@@ -149,7 +149,7 @@ Common explicit statuses include:
 - `503`: provisioning not configured, required service unavailable, or digest-lock/validator availability failure.
 - `409`: optimistic revision conflict; reload Scene and retry revision creation.
 
-The precise response body and any `Retry-After` header depend on the failure path. Clients should display safe error text, preserve user input, and retry only transient failures. Do not blindly retry one-time preview-ticket redemption: a successful redemption consumes the ticket even if the browser loses the response. Request a fresh handoff from the SL gateway when necessary. Asset-grant GETs are retryable until expiry, subject to the grant remaining valid.
+The precise response body and any `Retry-After` header depend on the failure path. Clients should display safe error text, preserve user input, and retry only transient failures. The generated OpenAPI document now records route-specific error status codes and descriptions for authentication, missing resources, upload limits, revision conflicts, rate limits and readiness failures. These descriptions intentionally do not claim a single shared error-body schema: ordinary `HTTPException` responses use FastAPI's `detail` shape, while selected infrastructure failures use `ErrorEnvelope`. Do not blindly retry one-time preview-ticket redemption: a successful redemption consumes the ticket even if the browser loses the response. Request a fresh handoff from the SL gateway when necessary. Asset-grant GETs are retryable until expiry, subject to the grant remaining valid.
 
 ## 5. Viewer integration contract
 
