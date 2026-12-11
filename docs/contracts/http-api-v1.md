@@ -186,3 +186,20 @@ The current implementation/documentation still needs:
 - explicit pagination and filtering conventions for growing owner lists;
 - an owner-facing API for updating/deleting bindings and gateway rotation (not currently present in this route inventory);
 - browser E2E tests against independently deployed HTTPS Viewer and Cloud origins.
+
+
+## 8. Machine-readable contract and drift control
+
+FastAPI serves the live OpenAPI document at `/openapi.json` (Swagger UI is at `/docs`). To export the implementation's current schema into the versioned repository artifact, run from the repository root after installing `backend/requirements.txt`:
+
+```bash
+python scripts/export_openapi.py
+```
+
+This writes `docs/contracts/openapi-v1.json` using stable JSON formatting. To verify that a checked-in artifact still matches the route and Pydantic schema definitions, run:
+
+```bash
+python scripts/export_openapi.py --check
+```
+
+The check exits non-zero if the artifact is missing or stale. Regenerate and review the JSON whenever a route, request/response schema, authentication declaration, or documented status code changes. Do not hand-edit the generated JSON. The Markdown contract remains the human-readable explanation of security semantics and client behavior; the generated OpenAPI file is the machine-readable description of the FastAPI surface. Neither replaces integration tests.
