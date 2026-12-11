@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import GatewayCredential, RegionBinding, Scene
-from ..schemas import BindingCreate, BindingOut, GatewayCreate, GatewayOut
+from ..schemas import BindingCreate, BindingOut, BindingUpdate, GatewayCreate, GatewayOut
 from ..security import hash_token, new_opaque_id, require_owner
 
 router = APIRouter(prefix="/api/v1", tags=["gateways"])
@@ -131,3 +131,54 @@ def list_bindings(
         )
         for b in rows
     ]
+
+@router.patch("/bindings/{binding_id}", response_model=BindingOut)
+def update_binding(
+    binding_id: int,
+    body: BindingUpdate,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> BindingOut:
+    row = (
+        db.query(RegionBinding)
+        .join(GatewayCredential)
+        .filter(
+            RegionBinding.id == binding_id,
+            GatewayCredential.owner_id == owner_id,
+        )
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Binding not found")
+    row.enabled = body.enabled
+    db.commit()
+    db.refresh(row)
+    return BindingOut(
+        id=row.id,
+        gateway_id=row.gateway_id,
+        scene_id=row.scene_id,
+        region_name=row.region_name,
+        region_corner=row.region_corner,
+        enabled=row.enabled,
+    )
+
+
+@router.delete("/bindings/{binding_id}", status_code=204)
+def delete_binding(
+    binding_id: int,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+) -> None:
+    row = (
+        db.query(RegionBinding)
+        .join(GatewayCredential)
+        .filter(
+            RegionBinding.id == binding_id,
+            GatewayCredential.owner_id == owner_id,
+        )
+        .one_or_none()
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Binding not found")
+    db.delete(row)
+    db.commit()
