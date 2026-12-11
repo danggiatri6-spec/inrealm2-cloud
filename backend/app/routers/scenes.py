@@ -202,7 +202,11 @@ def duplicate_scene(
         return _scene_out(copy)
 
 
-@router.get("/{scene_id}/assets", response_model=SceneAssetInventoryOut)
+@router.get(
+    "/{scene_id}/assets",
+    response_model=SceneAssetInventoryOut,
+    responses={401: {"description": "Owner authentication required"}, 404: {"description": "Scene not found"}},
+)
 def list_scene_assets(
     scene_id: str,
     owner_id: Annotated[str, Depends(require_owner)],
