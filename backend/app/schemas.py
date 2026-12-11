@@ -113,9 +113,16 @@ class RegionPresenceResponse(BaseModel):
     url: str
 
 
+class AssetGrantOut(BaseModel):
+    path: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    url: str
+    media_type: str
+
+
 class PreviewBootstrap(BaseModel):
     scene_id: str
     revision_number: int
     title: str
     manifest: dict[str, Any]
-    assets: list[dict[str, str]]  # path + grant relative URL
+    assets: list[AssetGrantOut]
