@@ -415,6 +415,72 @@ def audit_scene_asset_integrity(
     )
 
 
+@router.post("/{scene_id}/assets/repair/{asset_path:path}", response_model=AssetRepairOut)
+async def repair_referenced_asset(
+    scene_id: str,
+    asset_path: str,
+    revision_number: int,
+    sha256: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+    file: UploadFile = File(...),
+) -> AssetRepairOut:
+    """Restore a missing/corrupt content-addressed object from an exact immutable revision reference."""
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    _validate_asset_path(asset_path)
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise HTTPException(status_code=422, detail="Invalid SHA-256 digest")
+    check_rate_scopes([(f"asset-repair:{owner_id}:{scene_id}", 2)], window_s=60)
+
+    reference = (
+        db.query(RevisionAsset)
+        .join(SceneRevision, RevisionAsset.revision_id == SceneRevision.id)
+        .filter(
+            SceneRevision.scene_id == scene_id,
+            SceneRevision.revision_number == revision_number,
+            RevisionAsset.asset_path == asset_path,
+            RevisionAsset.sha256 == sha256,
+        )
+        .one_or_none()
+    )
+    if reference is None:
+        raise HTTPException(status_code=404, detail="Immutable revision asset reference not found")
+
+    data = await file.read(MAX_ASSET_BYTES + 1)
+    if len(data) > MAX_ASSET_BYTES:
+        raise HTTPException(status_code=413, detail=f"Asset exceeds {MAX_ASSET_BYTES} byte limit")
+    if len(data) != reference.size_bytes:
+        raise HTTPException(status_code=422, detail="Uploaded size does not match immutable revision metadata")
+    if storage.sha256_bytes(data) != sha256:
+        raise HTTPException(status_code=422, detail="Uploaded bytes do not match the immutable SHA-256 digest")
+
+    # Only the exact bytes already named by immutable history can be restored.
+    # This path deliberately does not create/update Asset, RevisionAsset or quota rows.
+    with digest_lock(sha256):
+        stored_digest = storage.put_bytes(data)
+        if stored_digest != sha256:
+            raise HTTPException(status_code=503, detail="Storage did not confirm the expected content digest")
+        try:
+            verified = storage.get_bytes(sha256)
+        except Exception:
+            verified = None
+        if verified is None or storage.sha256_bytes(verified) != sha256 or verified != data:
+            raise HTTPException(status_code=503, detail="Stored object could not be verified after repair")
+
+    return AssetRepairOut(
+        scene_id=scene_id,
+        asset_path=asset_path,
+        revision_number=revision_number,
+        sha256=sha256,
+        size_bytes=len(data),
+        restored=True,
+        history_modified=False,
+        quota_modified=False,
+    )
+
+
 @router.put("/{scene_id}/assets/{asset_path:path}")
 async def upload_asset(
     scene_id: str,
