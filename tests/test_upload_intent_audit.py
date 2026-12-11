@@ -87,5 +87,62 @@ class StaleUploadIntentAuditTests(unittest.TestCase):
             report_stale_upload_intents(self.db, now=self.now, stale_after=timedelta(0))
 
 
+    def test_hash_mismatch_is_manual_review_and_never_collection_approval(self) -> None:
+        digest = self.add_intent("failed", b"expected-bytes")
+        with patch("backend.app.services.upload_intent_audit.digest_lock") as lock, patch(
+            "backend.app.services.upload_intent_audit.storage.get_bytes",
+            return_value=b"tampered-bytes",
+        ):
+            lock.return_value.__enter__.return_value = None
+            lock.return_value.__exit__.return_value = False
+            result = report_stale_upload_intents(
+                self.db, now=self.now, stale_after=timedelta(days=1)
+            )
+        self.assertEqual(result[0]["sha256"], digest)
+        self.assertEqual(result[0]["object_status"], "hash_mismatch")
+        self.assertEqual(result[0]["assessment"], "manual_review")
+
+    def test_missing_object_is_reported_without_mutating_intent(self) -> None:
+        self.add_intent("failed", b"missing-object")
+        with patch("backend.app.services.upload_intent_audit.digest_lock") as lock, patch(
+            "backend.app.services.upload_intent_audit.storage.get_bytes",
+            return_value=None,
+        ):
+            lock.return_value.__enter__.return_value = None
+            lock.return_value.__exit__.return_value = False
+            result = report_stale_upload_intents(
+                self.db, now=self.now, stale_after=timedelta(days=1)
+            )
+        self.assertEqual(result[0]["object_status"], "missing")
+        self.assertEqual(result[0]["assessment"], "intent_without_object_review")
+        self.assertEqual(self.db.query(BlobUploadIntent).one().state, "failed")
+
+    def test_revision_only_reference_is_never_marked_unreferenced(self) -> None:
+        digest = self.add_intent("committed", b"revision-only")
+        revision = SceneRevision(
+            scene_id="scene-a", revision_number=1,
+            manifest_json='{"format":"inrealm-scene-pack","formatVersion":1}',
+        )
+        self.db.add(revision)
+        self.db.flush()
+        self.db.add(RevisionAsset(
+            revision_id=revision.id, asset_path="historical.glb",
+            sha256=digest, size_bytes=len(b"revision-only"),
+            media_type="model/gltf-binary",
+        ))
+        self.db.commit()
+        with patch("backend.app.services.upload_intent_audit.digest_lock") as lock, patch(
+            "backend.app.services.upload_intent_audit.storage.get_bytes",
+            return_value=b"revision-only",
+        ):
+            lock.return_value.__enter__.return_value = None
+            lock.return_value.__exit__.return_value = False
+            result = report_stale_upload_intents(
+                self.db, now=self.now, stale_after=timedelta(days=1)
+            )
+        self.assertTrue(result[0]["revision_reference_exists"])
+        self.assertEqual(result[0]["assessment"], "referenced_do_not_collect")
+
+
 if __name__ == "__main__":
     unittest.main()
