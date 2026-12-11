@@ -107,6 +107,26 @@ class ReportOnlyBlobCollectorTests(unittest.TestCase):
         self.assertEqual(result, [{"sha256": digest, "status": "inside_grace_period"}])
         read.assert_not_called()
 
+    def test_content_hash_mismatch_is_not_reported_as_orphan_candidate(self) -> None:
+        digest = "1" * 64
+        self.add_intent(digest)
+        with patch("backend.app.services.blob_collector.storage.get_bytes", return_value=b"tampered"):
+            result = report_intent_backed_orphans(self.db, now=self.now)
+        self.assertEqual(result[0]["status"], "content_hash_mismatch")
+        self.assertEqual(result[0]["actual_sha256"], __import__("hashlib").sha256(b"tampered").hexdigest())
+
+    def test_after_digest_cursor_skips_earlier_digests(self) -> None:
+        first, second = "2" * 64, "3" * 64
+        self.add_intent(first)
+        self.add_intent(second)
+        with patch("backend.app.services.blob_collector.storage.get_bytes", return_value=b"x"):
+            result = report_intent_backed_orphans(self.db, now=self.now, after_digest=first)
+        self.assertEqual([entry["sha256"] for entry in result], [second])
+
+    def test_invalid_after_digest_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            report_intent_backed_orphans(self.db, now=self.now, after_digest="not-a-digest")
+
     def test_missing_object_is_reported_without_mutation(self) -> None:
         digest = "f" * 64
         self.add_intent(digest)
