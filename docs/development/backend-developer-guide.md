@@ -115,6 +115,7 @@ A gateway revoke invalidates outstanding preview tickets and grants. An asset gr
 - Use PostgreSQL row locking/CAS where correctness depends on concurrent owner quota, revision allocation, preview redemption or gateway revocation.
 - Keep S3 objects private. Do not turn object keys into public URLs.
 - Blob audit and orphan-candidate review are read-only. A missing object, corrupt object, stale intent or absent current Asset row is not by itself permission to delete bytes.
+- `python scripts/audit_asset_integrity.py --offset 0 --limit 1000` performs bounded, read-only byte-level verification for referenced digests across all Owners and Scenes. It distinguishes verified, missing, corrupt and provider-unavailable objects; continue pages while `has_more` is true. It never repairs or deletes objects.
 - Run stale-intent and blob audits before any manual cleanup. Preserve immutable RevisionAsset references.
 - Ephemeral cleanup currently targets expired PreviewTicket and AssetGrant rows only; schedule and monitor it in production before relying on retention.
 
