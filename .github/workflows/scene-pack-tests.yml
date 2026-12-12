@@ -1,0 +1,117 @@
+name: Cloud backend and Scene Pack tests
+
+concurrency:
+  group: cloud-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - main
+      - migration/backend-import
+  pull_request:
+    paths:
+      - "backend/**"
+      - "packages/scene_pack/**"
+      - "tests/**"
+      - "schemas/**"
+      - "alembic/**"
+      - "alembic.ini"
+      - ".github/workflows/scene-pack-tests.yml"
+
+jobs:
+  backend-and-scene-pack:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: inrealm2_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d inrealm2_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -r backend/requirements.txt
+      - name: Verify database migration bootstrap
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATABASE_URL: sqlite:///${{ runner.temp }}/inrealm2-migration-test.db
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+        run: |
+          python -m alembic upgrade head
+          python -m alembic downgrade base
+          python -m alembic upgrade head
+      - name: Run PostgreSQL preview-ticket concurrency test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
+        run: python -m unittest discover -s tests -p 'test_preview_ticket_postgres.py' -v
+      - name: Run PostgreSQL owner-quota concurrency test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
+        run: python -m unittest discover -s tests -p 'test_asset_quota_postgres.py' -v
+      - name: Run PostgreSQL digest-lock concurrency test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
+        run: python -m unittest discover -s tests -p 'test_digest_lock_postgres.py' -v
+      - name: Run PostgreSQL blob collector writer-race test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
+        run: python -m unittest discover -s tests -p 'test_blob_collector_postgres.py' -v
+      - name: Run PostgreSQL gateway-revocation concurrency test
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/inrealm2_test
+        run: python -m unittest discover -s tests -p 'test_asset_grant_revocation_postgres.py' -v
+      - name: Verify standalone Cloud API startup and route surface
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-standalone-smoke
+        run: python -m unittest discover -s tests -p 'test_cloud_standalone.py' -v
+      - name: Export machine-readable OpenAPI contract
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-openapi-export
+        run: |
+          python scripts/export_openapi.py --output "${{ runner.temp }}/openapi-v1.json"
+          python scripts/check_openapi_surface.py "${{ runner.temp }}/openapi-v1.json"
+      - name: Upload OpenAPI contract artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: inrealm2-openapi-v1
+          path: ${{ runner.temp }}/openapi-v1.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Run Scene Pack and backend unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+          INREALM_ENV: test
+          INREALM_DATA_DIR: ${{ runner.temp }}/inrealm2-test-data
+        run: python -m unittest discover -s tests -v
