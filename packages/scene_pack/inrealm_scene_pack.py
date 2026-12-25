@@ -406,15 +406,30 @@ def export_pack(manifest: dict[str, Any], asset_root: str | Path, output_path: s
             raise ScenePackError(f"asset exceeds per-file limit: {name}")
         validate_asset_bytes(name, data)
         payloads[name] = data
-    manifest_data = _manifest_bytes(manifest)
-    if len(manifest_data) > MAX_MANIFEST_BYTES:
-        raise ScenePackError("manifest exceeds size limit")
-    total = len(manifest_data) + sum(map(len, payloads.values()))
+    is_v2 = manifest.get("formatVersion") == 2
+    if is_v2:
+        expected_documents = {
+            "scene.json": (json.dumps(manifest["sceneDocument"], ensure_ascii=False, indent=2) + "\\n").encode("utf-8"),
+            "water/water.json": (json.dumps(manifest["waterDocument"], ensure_ascii=False, indent=2) + "\\n").encode("utf-8"),
+        }
+        for name, expected in expected_documents.items():
+            if payloads.get(name) != expected and json.loads(payloads.get(name, b"{}").decode("utf-8")) != json.loads(expected.decode("utf-8")):
+                raise ScenePackError(f"asset does not match v2 document: {name}")
+        if any(len(payloads[name]) > MAX_MANIFEST_BYTES for name in expected_documents):
+            raise ScenePackError("v2 scene or water JSON exceeds size limit")
+        metadata_bytes = 0
+    else:
+        manifest_data = _manifest_bytes(manifest)
+        if len(manifest_data) > MAX_MANIFEST_BYTES:
+            raise ScenePackError("manifest exceeds size limit")
+        metadata_bytes = len(manifest_data)
+    total = metadata_bytes + sum(map(len, payloads.values()))
     if total > MAX_TOTAL_BYTES:
         raise ScenePackError("pack exceeds total uncompressed size limit")
     output.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        archive.writestr(MANIFEST_NAME, manifest_data)
+        if not is_v2:
+            archive.writestr(MANIFEST_NAME, manifest_data)
         for name, data in payloads.items():
             archive.writestr(name, data)
     return output
@@ -463,19 +478,47 @@ def import_pack(pack_path: str | Path, destination: str | Path) -> dict[str, Any
                 raise ScenePackError(f"invalid compressed size: {name}")
             if info.compress_size and info.file_size / info.compress_size > MAX_COMPRESSION_RATIO:
                 raise ScenePackError(f"compression ratio exceeds limit: {name}")
-        if MANIFEST_NAME not in names:
-            raise ScenePackError("archive is missing manifest.json")
-        if archive.getinfo(MANIFEST_NAME).file_size > MAX_MANIFEST_BYTES:
-            raise ScenePackError("manifest exceeds size limit")
-        try:
-            manifest = json.loads(archive.read(MANIFEST_NAME).decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ScenePackError("manifest.json is not valid UTF-8 JSON") from exc
+        has_v1_manifest = MANIFEST_NAME in names
+        if has_v1_manifest:
+            if archive.getinfo(MANIFEST_NAME).file_size > MAX_MANIFEST_BYTES:
+                raise ScenePackError("manifest exceeds size limit")
+            try:
+                manifest = json.loads(archive.read(MANIFEST_NAME).decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ScenePackError("manifest.json is not valid UTF-8 JSON") from exc
+        else:
+            if "scene.json" not in names or "water/water.json" not in names:
+                raise ScenePackError("v2 archive requires scene.json and water/water.json")
+            if archive.getinfo("scene.json").file_size > MAX_MANIFEST_BYTES or archive.getinfo("water/water.json").file_size > MAX_MANIFEST_BYTES:
+                raise ScenePackError("v2 scene or water JSON exceeds size limit")
+            try:
+                scene_document = json.loads(archive.read("scene.json").decode("utf-8"))
+                water_document = json.loads(archive.read("water/water.json").decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ScenePackError("v2 scene or water document is not valid UTF-8 JSON") from exc
+            manifest = {
+                "format": FORMAT,
+                "formatVersion": 2,
+                "scene": {"id": "local_scene", "title": "Imported Scene"},
+                "sceneDocument": scene_document,
+                "waterDocument": water_document,
+            }
         refs = validate_manifest(manifest)
         if not refs.issubset(names):
             missing = sorted(refs - names)
             raise ScenePackError(f"manifest references missing assets: {', '.join(missing)}")
-        allowed_names = refs | {MANIFEST_NAME}
+        if not has_v1_manifest:
+            for name, expected in (
+                ("scene.json", manifest["sceneDocument"]),
+                ("water/water.json", manifest["waterDocument"]),
+            ):
+                try:
+                    actual = json.loads(archive.read(name).decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                    raise ScenePackError(f"invalid JSON asset: {name}") from exc
+                if actual != expected:
+                    raise ScenePackError(f"v2 JSON asset does not match its document: {name}")
+        allowed_names = refs | ({MANIFEST_NAME} if has_v1_manifest else set())
         unexpected = names - allowed_names
         if unexpected:
             raise ScenePackError(f"archive contains unreferenced files: {', '.join(sorted(unexpected))}")
@@ -495,7 +538,8 @@ def import_pack(pack_path: str | Path, destination: str | Path) -> dict[str, Any
             target = destination / Path(*PurePosixPath(name).parts)
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(data)
-        (destination / MANIFEST_NAME).write_bytes(_manifest_bytes(manifest))
+        if has_v1_manifest:
+            (destination / MANIFEST_NAME).write_bytes(_manifest_bytes(manifest))
     return manifest
 
 
