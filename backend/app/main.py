@@ -160,6 +160,11 @@ OPENAPI_ERROR_RESPONSES = {
         401: "Invalid InRealm review credential.",
         503: "InRealm scene review is not configured.",
     },
+    ("GET", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reviews"): {
+        401: "Invalid InRealm review credential.",
+        404: "Scene or revision not found.",
+        503: "InRealm scene review is not configured.",
+    },
     ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve"): {
         401: "Invalid InRealm review credential.",
         404: "Scene or revision not found.",
