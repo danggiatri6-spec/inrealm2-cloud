@@ -118,6 +118,110 @@ class RevisionManagementApiTests(unittest.TestCase):
         app.dependency_overrides.clear()
         self.engine.dispose()
 
+    @staticmethod
+    def terrain_png(color_type: int, resolution: int = 256) -> bytes:
+        return (
+            b"\x89PNG\r\n\x1a\n"
+            + struct.pack(">I", 13)
+            + b"IHDR"
+            + struct.pack(">II", resolution, resolution)
+            + bytes([8, color_type, 0, 0, 0])
+            + b"\x00\x00\x00\x00"
+        )
+
+    def terrain_water_files(self, *, splat_color_type: int = 2, splat_resolution: int = 256):
+        scene_document = {
+            "version": 2,
+            "terrain": {
+                "sizeMeters": 256,
+                "heightRangeMeters": [0, 100],
+                "heightmap": "terrain/heightmap.png",
+                "splatmap": "terrain/splatmap.png",
+                "resolution": 256,
+            },
+            "water": "water/water.json",
+            "environment": {
+                "skySource": "sl-native",
+                "weather": "clear",
+                "timeOfDay": 12,
+                "fogDensity": 0.1,
+            },
+        }
+        water_document = {
+            "enabled": True,
+            "levelY": 0,
+            "shallowColor": "#38c9c0",
+            "deepColor": "#06466b",
+            "ocean": {
+                "enabled": True,
+                "levelMeters": 0,
+                "shallowColor": "#38c9c0",
+                "deepColor": "#06466b",
+                "waveAmplitude": 0.4,
+                "waveFrequency": 1.2,
+                "horizonFog": True,
+            },
+            "lakes": [],
+            "streams": [],
+        }
+        return {
+            "scene_json": ("scene.json", json.dumps(scene_document), "application/json"),
+            "water_json": ("water.json", json.dumps(water_document), "application/json"),
+            "heightmap": ("heightmap.png", self.terrain_png(0), "image/png"),
+            "splatmap": ("splatmap.png", self.terrain_png(splat_color_type, splat_resolution), "image/png"),
+        }
+
+    def test_scene_pack_v2_terrain_water_upload_creates_revision(self) -> None:
+        response = self.client.post(
+            f"/api/v1/scenes/{self.scene_id}/terrain-water",
+            headers=self.owner_headers,
+            files=self.terrain_water_files(),
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        payload = response.json()
+        self.assertEqual(payload["revision_number"], 3)
+        self.assertEqual(payload["manifest"]["formatVersion"], 2)
+        self.assertEqual(payload["manifest"]["sceneDocument"]["terrain"]["resolution"], 256)
+        self.assertEqual(payload["manifest"]["waterDocument"]["ocean"]["enabled"], True)
+
+        inventory = self.client.get(
+            f"/api/v1/scenes/{self.scene_id}/assets",
+            headers=self.owner_headers,
+        )
+        self.assertEqual(inventory.status_code, 200, inventory.text)
+        self.assertEqual(inventory.json()["referenced_assets"], 5)
+
+    def test_scene_pack_v2_rejects_wrong_splatmap_encoding_before_upload(self) -> None:
+        response = self.client.post(
+            f"/api/v1/scenes/{self.scene_id}/terrain-water",
+            headers=self.owner_headers,
+            files=self.terrain_water_files(splat_color_type=0),
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("8-bit RGB", response.text)
+        self.assertEqual(
+            self.client.get(f"/api/v1/scenes/{self.scene_id}", headers=self.owner_headers).json()["current_revision"],
+            2,
+        )
+
+    def test_scene_pack_v2_rejects_map_resolution_mismatch_before_upload(self) -> None:
+        response = self.client.post(
+            f"/api/v1/scenes/{self.scene_id}/terrain-water",
+            headers=self.owner_headers,
+            files=self.terrain_water_files(splat_resolution=512),
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("match scene.json resolution", response.text)
+        self.assertEqual(
+            self.client.get(f"/api/v1/scenes/{self.scene_id}", headers=self.owner_headers).json()["current_revision"],
+            2,
+        )
+
+    def test_moderation_fails_closed_when_review_key_is_not_configured(self) -> None:
+        with patch("backend.app.routers.reviews.REVIEW_API_KEY", None):
+            response = self.client.get("/api/v1/admin/scenes/pending-revisions")
+        self.assertEqual(response.status_code, 503, response.text)
+
     def test_revision_history_is_newest_first_and_tenant_scoped(self) -> None:
         response = self.client.get(
             f"/api/v1/scenes/{self.scene_id}/revisions",

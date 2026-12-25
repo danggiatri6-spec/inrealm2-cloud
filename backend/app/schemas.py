@@ -56,9 +56,24 @@ class SceneOut(BaseModel):
     visibility: str
     status: str
     current_revision: int
+    approved_revision: int
     source_scene_id: str | None
     created_at: datetime
     updated_at: datetime
+
+
+class RevisionReviewIn(BaseModel):
+    reason: str = Field(default="", max_length=4000)
+
+
+class RevisionReviewOut(BaseModel):
+    scene_id: str
+    revision_number: int
+    decision: str
+    reason: str
+    approved_revision: int
+    scene_status: str
+    reviewed_at: datetime
 
 
 class RevisionCreate(BaseModel):
@@ -155,7 +170,7 @@ class BindingOut(BaseModel):
 class RegionPresenceRequest(BaseModel):
     region_name: str
     region_corner: str
-    gateway_owner_id: str
+    gateway_owner_id: str | None = None
     avatar_id: str
 
 

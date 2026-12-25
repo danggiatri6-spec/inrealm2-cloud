@@ -56,6 +56,7 @@ def _scene_out(s: Scene) -> SceneOut:
         visibility=s.visibility,
         status=s.status,
         current_revision=s.current_revision,
+        approved_revision=s.approved_revision,
         source_scene_id=s.source_scene_id,
         created_at=s.created_at,
         updated_at=s.updated_at,
@@ -120,7 +121,7 @@ def update_scene(
     if body.visibility is not None:
         scene.visibility = body.visibility
     if body.status is not None:
-        scene.status = body.status
+        raise HTTPException(status_code=403, detail="Only InRealm administrators can approve or unpublish a Scene")
     scene.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(scene)
@@ -587,6 +588,73 @@ async def upload_asset(
     }
 
 
+@router.post("/{scene_id}/terrain-water", response_model=RevisionOut, status_code=201)
+async def upload_terrain_water_revision(
+    scene_id: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+    scene_json: UploadFile = File(...),
+    water_json: UploadFile = File(...),
+    heightmap: UploadFile = File(...),
+    splatmap: UploadFile = File(...),
+) -> RevisionOut:
+    """Upload Scene Pack v2 terrain/water files and atomically register a revision."""
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+
+    try:
+        scene_bytes = await scene_json.read(1 * 1024 * 1024 + 1)
+        water_bytes = await water_json.read(1 * 1024 * 1024 + 1)
+        height_bytes = await heightmap.read(MAX_ASSET_BYTES + 1)
+        splat_bytes = await splatmap.read(MAX_ASSET_BYTES + 1)
+        if len(scene_bytes) > 1 * 1024 * 1024 or len(water_bytes) > 1 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Scene or water JSON exceeds 1 MiB")
+        if len(height_bytes) > MAX_ASSET_BYTES or len(splat_bytes) > MAX_ASSET_BYTES:
+            raise HTTPException(status_code=413, detail=f"Terrain PNG exceeds {MAX_ASSET_BYTES} byte limit")
+        scene_document = json.loads(scene_bytes.decode("utf-8"))
+        water_document = json.loads(water_bytes.decode("utf-8"))
+    except HTTPException:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=422, detail="Scene and water files must be valid UTF-8 JSON") from exc
+
+    manifest = {
+        "format": "inrealm-scene-pack",
+        "formatVersion": 2,
+        "scene": {"id": scene_id, "title": scene.title},
+        "sceneDocument": scene_document,
+        "waterDocument": water_document,
+    }
+    try:
+        from packages.scene_pack.inrealm_scene_pack import (
+            validate_asset_bytes,
+            validate_manifest,
+        )
+        validate_manifest(manifest)
+        expected_resolution = scene_document["terrain"]["resolution"]
+        validate_asset_bytes("terrain/heightmap.png", height_bytes, expected_resolution=expected_resolution)
+        validate_asset_bytes("terrain/splatmap.png", splat_bytes, expected_resolution=expected_resolution)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="Scene Pack validator is unavailable") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid Scene Pack v2 terrain/water data: {exc}") from exc
+
+    uploads = (
+        ("scene.json", scene_json, scene_bytes),
+        ("water/water.json", water_json, water_bytes),
+        ("terrain/heightmap.png", heightmap, height_bytes),
+        ("terrain/splatmap.png", splatmap, splat_bytes),
+    )
+    for path, upload, _payload in uploads:
+        await upload.seek(0)
+        await upload_asset(scene_id, path, owner_id, db, upload)
+
+    # Additional sceneDocument.assets are uploaded separately through the regular
+    # asset endpoint; create_revision verifies their ownership and storage presence.
+    return create_revision(scene_id, RevisionCreate(manifest=manifest), owner_id, db)
+
+
 @router.post("/{scene_id}/revisions", response_model=RevisionOut, status_code=201)
 def create_revision(
     scene_id: str,
@@ -618,6 +686,10 @@ def create_revision(
         raise HTTPException(status_code=422, detail=f"Invalid manifest: {exc}") from exc
 
     # Ensure every referenced asset exists for this scene
+    expected_terrain_resolution = (
+        body.manifest["sceneDocument"]["terrain"]["resolution"]
+        if body.manifest.get("formatVersion") == 2 else None
+    )
     asset_map: dict[str, Asset] = {}
     for path in refs:
         # Prefer the newest matching path (highest id)
@@ -632,18 +704,37 @@ def create_revision(
         # Scene Pack rules also apply to direct Cloud API uploads. Validate
         # glTF/GLB payloads at publish time so external buffer/image URIs
         # cannot bypass the self-contained asset policy.
-        if path.startswith("assets/models/") and path.lower().endswith((".gltf", ".glb")):
+        if (
+            (path.startswith("assets/models/") and path.lower().endswith((".gltf", ".glb")))
+            or path in ("terrain/heightmap.png", "terrain/splatmap.png")
+        ):
             asset_data = storage.get_bytes(row.sha256)
             if asset_data is None:
                 raise HTTPException(status_code=422, detail=f"Missing model bytes for path: {path}")
             try:
-                validate_asset_bytes(path, asset_data)
+                validate_asset_bytes(path, asset_data, expected_resolution=expected_terrain_resolution)
             except ScenePackError as exc:
                 raise HTTPException(
                     status_code=422,
                     detail=f"Invalid model asset {path}: {exc}",
                 ) from exc
         asset_map[path] = row
+
+    if body.manifest.get("formatVersion") == 2:
+        for path, expected_document in (
+            ("scene.json", body.manifest.get("sceneDocument")),
+            ("water/water.json", body.manifest.get("waterDocument")),
+        ):
+            row = asset_map[path]
+            payload = storage.get_bytes(row.sha256)
+            if payload is None:
+                raise HTTPException(status_code=422, detail=f"Missing JSON asset bytes for path: {path}")
+            try:
+                actual_document = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid JSON asset: {path}") from exc
+            if actual_document != expected_document:
+                raise HTTPException(status_code=422, detail=f"JSON asset does not match revision manifest: {path}")
 
     with digest_locks({asset.sha256 for asset in asset_map.values()}):
         # Claim the next revision number with compare-and-swap. Without this

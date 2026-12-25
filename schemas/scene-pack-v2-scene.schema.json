@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://inrealm.example/schemas/scene-pack-v2-scene.schema.json",
+  "title": "InRealm Scene Pack v2 scene.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "terrain", "water", "environment"],
+  "properties": {
+    "version": { "const": 2 },
+    "terrain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sizeMeters", "heightRangeMeters", "heightmap", "splatmap", "resolution"],
+      "properties": {
+        "sizeMeters": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 },
+        "heightRangeMeters": {
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "prefixItems": [{ "type": "number" }, { "type": "number" }]
+        },
+        "heightmap": { "const": "terrain/heightmap.png" },
+        "splatmap": { "const": "terrain/splatmap.png" },
+        "resolution": { "enum": [256, 512] }
+      }
+    },
+    "water": { "const": "water/water.json" },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["skySource", "weather", "timeOfDay", "fogDensity"],
+      "properties": {
+        "skySource": { "enum": ["sl-native", "custom"] },
+        "weather": { "enum": ["clear", "sunset", "night", "cloudy", "light-rain", "heavy-rain", "snow"] },
+        "timeOfDay": { "type": "number", "minimum": 0, "maximum": 24 },
+        "fogDensity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "assets": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "contentType"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 512 },
+          "contentType": { "type": "string", "maxLength": 128 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://inrealm.example/schemas/scene-pack-v2-water.schema.json",
+  "title": "InRealm Scene Pack v2 water/water.json",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["ocean", "lakes", "streams"],
+  "properties": {
+    "enabled": { "type": "boolean" },
+    "levelY": { "type": "number" },
+    "shallowColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "deepColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+    "ocean": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "levelMeters", "shallowColor", "deepColor", "waveAmplitude", "waveFrequency", "horizonFog"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "levelMeters": { "type": "number" },
+        "shallowColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "deepColor": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "waveAmplitude": { "type": "number", "minimum": 0, "maximum": 20 },
+        "waveFrequency": { "type": "number", "minimum": 0, "maximum": 100 },
+        "horizonFog": { "type": "boolean" }
+      }
+    },
+    "lakes": {
+      "type": "array", "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "center", "radiusMeters", "elevationMeters", "rippleStrength"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "center": {
+            "type": "object", "additionalProperties": false, "required": ["x", "z"],
+            "properties": { "x": { "type": "number" }, "z": { "type": "number" } }
+          },
+          "radiusMeters": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000 },
+          "elevationMeters": { "type": "number" },
+          "rippleStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+          "boundaryPoints": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x", "z"],
+              "properties": { "x": { "type": "number" }, "z": { "type": "number" } }
+            }
+          }
+        }
+      }
+    },
+    "streams": {
+      "type": "array", "maxItems": 512,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "points", "widthMeters", "flowSpeed", "foamIntensity"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+          "points": {
+            "type": "array", "minItems": 3, "maxItems": 256,
+            "items": {
+              "type": "object", "additionalProperties": false, "required": ["x", "z"],
+              "properties": { "x": { "type": "number" }, "z": { "type": "number" } }
+            }
+          },
+          "widthMeters": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+          "flowSpeed": { "type": "number", "minimum": 0, "maximum": 100 },
+          "foamIntensity": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    }
+  }
+}

@@ -47,6 +47,8 @@ class Scene(Base):
     visibility: Mapped[str] = mapped_column(String(32), default="private")  # private|unlisted|public
     status: Mapped[str] = mapped_column(String(32), default="draft")  # draft|published
     current_revision: Mapped[int] = mapped_column(Integer, default=0)
+    # Latest uploaded revision and approved live revision are deliberately separate.
+    approved_revision: Mapped[int] = mapped_column(Integer, default=0)
     source_scene_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -68,6 +70,25 @@ class SceneRevision(Base):
 
     scene: Mapped[Scene] = relationship(back_populates="revisions")
     asset_links: Mapped[list[RevisionAsset]] = relationship(back_populates="revision", cascade="all, delete-orphan")
+
+
+class SceneRevisionReview(Base):
+    """Append-only moderation decisions for immutable Scene revisions."""
+
+    __tablename__ = "scene_revision_reviews"
+    __table_args__ = (
+        UniqueConstraint("scene_id", "revision_number", name="uq_scene_revision_review"),
+        CheckConstraint("decision IN ('approved', 'rejected')", name="ck_scene_revision_review_decision"),
+        CheckConstraint("revision_number >= 1", name="ck_scene_revision_review_revision_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    scene_id: Mapped[str] = mapped_column(ForeignKey("scenes.id"), index=True)
+    revision_number: Mapped[int] = mapped_column(Integer)
+    decision: Mapped[str] = mapped_column(String(16))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    reviewer: Mapped[str] = mapped_column(String(128), default="inrealm-admin")
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class Asset(Base):

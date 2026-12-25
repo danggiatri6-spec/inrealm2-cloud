@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 from .config import CORS_ALLOWED_ORIGINS, PUBLIC_VIEWER_BASE_URL, REDIS_URL
 from .database import engine, init_db
-from .routers import gateways, owners, preview, scenes, sl
+from .routers import gateways, owners, preview, reviews, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
 from .services.rate_limit import _get_redis
 from .services.digest_lock import DigestLockUnavailable
@@ -44,6 +44,12 @@ def _openapi_with_auth_schemes() -> dict:
                 "bearerFormat": "opaque",
                 "description": "Owner API key supplied as a Bearer token.",
             },
+            "ReviewKey": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-InRealm-Review-Key",
+                "description": "InRealm-only scene moderation credential; never shared with owners or viewers.",
+            },
             "ProvisioningKey": {
                 "type": "apiKey",
                 "in": "header",
@@ -67,6 +73,8 @@ def _openapi_with_auth_schemes() -> dict:
             security = None
             if path.startswith("/api/v1/admin/owners"):
                 security = [{"ProvisioningKey": []}]
+            elif path.startswith("/api/v1/admin/scenes"):
+                security = [{"ReviewKey": []}]
             elif path == "/api/v1/sl/region-presence":
                 security = [{"GatewayToken": []}]
             elif (
@@ -89,6 +97,7 @@ def _openapi_with_auth_schemes() -> dict:
                             "authorization",
                             "x-api-key",
                             "x-inrealm-provisioning-key",
+                            "x-inrealm-review-key",
                             "x-inrealm-gateway",
                         }
                     )
@@ -117,7 +126,7 @@ OPENAPI_ERROR_RESPONSES = {
     ("POST", "/api/v1/scenes"): {401: "Owner authentication failed."},
     ("GET", "/api/v1/scenes"): {401: "Owner authentication failed."},
     ("GET", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
-    ("PATCH", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
+    ("PATCH", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 403: "Only InRealm administrators can change publication status.", 404: "Scene not found."},
     ("POST", "/api/v1/scenes/{scene_id}/duplicate"): {401: "Owner authentication failed.", 404: "Scene not found."},
     ("POST", "/api/v1/scenes/{scene_id}/assets/integrity-audit"): {
         401: "Owner authentication failed.",
@@ -138,6 +147,36 @@ OPENAPI_ERROR_RESPONSES = {
         409: "Scene revision changed; reload and retry.",
         422: "Manifest or referenced asset validation failed.",
         503: "Scene Pack validator or digest-lock service is unavailable.",
+    },
+    ("POST", "/api/v1/scenes/{scene_id}/terrain-water"): {
+        401: "Owner authentication failed.",
+        404: "Scene not found.",
+        409: "Scene revision changed; reload and retry.",
+        413: "Terrain or water upload exceeds the configured size limit.",
+        422: "Scene Pack v2 documents or terrain maps are invalid.",
+        503: "Scene Pack validator or digest-lock service is unavailable.",
+    },
+    ("GET", "/api/v1/admin/scenes/pending-revisions"): {
+        401: "Invalid InRealm review credential.",
+        503: "InRealm scene review is not configured.",
+    },
+    ("GET", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reviews"): {
+        401: "Invalid InRealm review credential.",
+        404: "Scene or revision not found.",
+        503: "InRealm scene review is not configured.",
+    },
+    ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve"): {
+        401: "Invalid InRealm review credential.",
+        404: "Scene or revision not found.",
+        409: "Only the latest pending revision can be approved.",
+        503: "InRealm scene review is not configured.",
+    },
+    ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reject"): {
+        401: "Invalid InRealm review credential.",
+        404: "Scene or revision not found.",
+        409: "Only the latest pending revision can be rejected.",
+        422: "A rejection reason is required.",
+        503: "InRealm scene review is not configured.",
     },
     ("GET", "/api/v1/scenes/{scene_id}/revisions"): {
         401: "Owner authentication failed.",
@@ -207,11 +246,13 @@ app.add_middleware(
         "X-API-Key",
         "X-InRealm-Gateway",
         "X-InRealm-Provisioning-Key",
+        "X-InRealm-Review-Key",
     ],
 )
 
 app.include_router(owners.router)
 app.include_router(scenes.router)
+app.include_router(reviews.router)
 app.include_router(gateways.router)
 app.include_router(sl.router)
 app.include_router(preview.router)
