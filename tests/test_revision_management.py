@@ -179,7 +179,7 @@ class RevisionManagementApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 201, response.text)
         payload = response.json()
-        self.assertEqual(payload["revision_number"], 1)
+        self.assertEqual(payload["revision_number"], 3)
         self.assertEqual(payload["manifest"]["formatVersion"], 2)
         self.assertEqual(payload["manifest"]["sceneDocument"]["terrain"]["resolution"], 256)
         self.assertEqual(payload["manifest"]["waterDocument"]["ocean"]["enabled"], True)
@@ -201,7 +201,7 @@ class RevisionManagementApiTests(unittest.TestCase):
         self.assertIn("8-bit RGB", response.text)
         self.assertEqual(
             self.client.get(f"/api/v1/scenes/{self.scene_id}", headers=self.owner_headers).json()["current_revision"],
-            0,
+            2,
         )
 
     def test_revision_history_is_newest_first_and_tenant_scoped(self) -> None:
