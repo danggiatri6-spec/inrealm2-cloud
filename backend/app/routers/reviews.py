@@ -8,6 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 
 from ..config import REVIEW_API_KEY
 from ..database import get_db
@@ -118,7 +119,11 @@ def approve_revision(
     scene.approved_revision = revision_number
     scene.status = "published"
     scene.updated_at = now
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This revision has already been reviewed") from exc
     return RevisionReviewOut(
         scene_id=scene_id,
         revision_number=revision_number,
@@ -174,7 +179,11 @@ def reject_revision(
         reviewed_at=now,
     )
     db.add(review)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="This revision has already been reviewed") from exc
     return RevisionReviewOut(
         scene_id=scene_id,
         revision_number=revision_number,
