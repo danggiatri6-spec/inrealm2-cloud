@@ -87,6 +87,16 @@ def approve_revision(
         raise HTTPException(status_code=404, detail="Scene not found")
     if revision_number != scene.current_revision:
         raise HTTPException(status_code=409, detail="Only the latest pending revision can be approved")
+    if revision_number <= scene.approved_revision:
+        raise HTTPException(status_code=409, detail="Revision is already approved or is not pending")
+    prior_review = (
+        db.query(SceneRevisionReview)
+        .filter(SceneRevisionReview.scene_id == scene_id, SceneRevisionReview.revision_number == revision_number)
+        .order_by(SceneRevisionReview.id.desc())
+        .first()
+    )
+    if prior_review is not None:
+        raise HTTPException(status_code=409, detail="This revision has already been reviewed; upload a new revision")
     revision = (
         db.query(SceneRevision)
         .filter(SceneRevision.scene_id == scene_id, SceneRevision.revision_number == revision_number)
@@ -133,6 +143,16 @@ def reject_revision(
         raise HTTPException(status_code=404, detail="Scene not found")
     if revision_number != scene.current_revision:
         raise HTTPException(status_code=409, detail="Only the latest pending revision can be rejected")
+    if revision_number <= scene.approved_revision:
+        raise HTTPException(status_code=409, detail="An approved revision cannot be rejected")
+    prior_review = (
+        db.query(SceneRevisionReview)
+        .filter(SceneRevisionReview.scene_id == scene_id, SceneRevisionReview.revision_number == revision_number)
+        .order_by(SceneRevisionReview.id.desc())
+        .first()
+    )
+    if prior_review is not None:
+        raise HTTPException(status_code=409, detail="This revision has already been reviewed; upload a new revision")
     revision = (
         db.query(SceneRevision)
         .filter(SceneRevision.scene_id == scene_id, SceneRevision.revision_number == revision_number)
