@@ -587,6 +587,89 @@ async def upload_asset(
     }
 
 
+@router.post("/{scene_id}/terrain-water", response_model=RevisionOut, status_code=201)
+async def upload_terrain_water_revision(
+    scene_id: str,
+    owner_id: Annotated[str, Depends(require_owner)],
+    db: Session = Depends(get_db),
+    scene_json: UploadFile = File(...),
+    water_json: UploadFile = File(...),
+    heightmap: UploadFile = File(...),
+    splatmap: UploadFile = File(...),
+) -> RevisionOut:
+    """Upload Scene Pack v2 terrain/water files and atomically register a revision."""
+    scene = db.query(Scene).filter(Scene.id == scene_id, Scene.owner_id == owner_id).one_or_none()
+    if not scene:
+        raise HTTPException(status_code=404, detail="Scene not found")
+
+    try:
+        scene_bytes = await scene_json.read(1 * 1024 * 1024 + 1)
+        water_bytes = await water_json.read(1 * 1024 * 1024 + 1)
+        height_bytes = await heightmap.read(MAX_ASSET_BYTES + 1)
+        splat_bytes = await splatmap.read(MAX_ASSET_BYTES + 1)
+        if len(scene_bytes) > 1 * 1024 * 1024 or len(water_bytes) > 1 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Scene or water JSON exceeds 1 MiB")
+        if len(height_bytes) > MAX_ASSET_BYTES or len(splat_bytes) > MAX_ASSET_BYTES:
+            raise HTTPException(status_code=413, detail=f"Terrain PNG exceeds {MAX_ASSET_BYTES} byte limit")
+        scene_document = json.loads(scene_bytes.decode("utf-8"))
+        water_document = json.loads(water_bytes.decode("utf-8"))
+    except HTTPException:
+        raise
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=422, detail="Scene and water files must be valid UTF-8 JSON") from exc
+
+    manifest = {
+        "format": "inrealm-scene-pack",
+        "formatVersion": 2,
+        "scene": {"id": scene_id, "title": scene.title},
+        "sceneDocument": scene_document,
+        "waterDocument": water_document,
+    }
+    try:
+        from packages.scene_pack.inrealm_scene_pack import (
+            ScenePackError,
+            validate_asset_bytes,
+            validate_manifest,
+        )
+        refs = validate_manifest(manifest)
+        validate_asset_bytes("terrain/heightmap.png", height_bytes)
+        validate_asset_bytes("terrain/splatmap.png", splat_bytes)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail="Scene Pack validator is unavailable") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid Scene Pack v2 terrain/water data: {exc}") from exc
+
+    uploads = (
+        ("scene.json", scene_json, scene_bytes),
+        ("water/water.json", water_json, water_bytes),
+        ("terrain/heightmap.png", heightmap, height_bytes),
+        ("terrain/splatmap.png", splatmap, splat_bytes),
+    )
+    for path, upload, _payload in uploads:
+        await upload.seek(0)
+        await upload_asset(scene_id, path, owner_id, db, upload)
+
+    # Additional sceneDocument.assets are uploaded separately through the regular
+    # asset endpoint; create_revision verifies every referenced object before CAS.
+    missing_additional = [
+        path for path in refs
+        if path not in {"scene.json", "water/water.json", "terrain/heightmap.png", "terrain/splatmap.png"}
+        and not storage.exists(
+            (
+                db.query(Asset)
+                .filter(Asset.scene_id == scene_id, Asset.asset_path == path)
+                .order_by(Asset.id.desc())
+                .first().sha256
+            ) if db.query(Asset).filter(Asset.scene_id == scene_id, Asset.asset_path == path).first()
+            else ""
+        )
+    ]
+    if missing_additional:
+        raise HTTPException(status_code=422, detail=f"Missing additional scene assets: {', '.join(sorted(missing_additional))}")
+
+    return create_revision(scene_id, RevisionCreate(manifest=manifest), owner_id, db)
+
+
 @router.post("/{scene_id}/revisions", response_model=RevisionOut, status_code=201)
 def create_revision(
     scene_id: str,
