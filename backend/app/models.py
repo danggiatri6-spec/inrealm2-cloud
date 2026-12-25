@@ -77,6 +77,7 @@ class SceneRevisionReview(Base):
 
     __tablename__ = "scene_revision_reviews"
     __table_args__ = (
+        UniqueConstraint("scene_id", "revision_number", name="uq_scene_revision_review"),
         CheckConstraint("decision IN ('approved', 'rejected')", name="ck_scene_revision_review_decision"),
         CheckConstraint("revision_number >= 1", name="ck_scene_revision_review_revision_positive"),
     )
