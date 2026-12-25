@@ -98,6 +98,12 @@ def region_presence(
     scene = db.query(Scene).filter(Scene.id == binding.scene_id).one_or_none()
     if not scene:
         raise HTTPException(status_code=404, detail="Bound Scene is not published")
+    # Older clients may send this informational field. If present, it must
+    # match the owner derived from the authenticated gateway; it is never trusted
+    # as an authorization source.
+    if body.gateway_owner_id is not None and body.gateway_owner_id != gateway.owner_id:
+        raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
+
     # Enforce tenant ownership again at the trust boundary; do not rely only on
     # the owner-scoped binding creation endpoint or imported database state.
     if scene.owner_id != gateway.owner_id:
