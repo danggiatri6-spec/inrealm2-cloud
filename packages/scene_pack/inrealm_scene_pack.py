@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import stat
 import struct
 import zipfile
@@ -47,7 +48,7 @@ def _finite_number(value: Any, label: str, minimum: float | None = None, maximum
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ScenePackError(f"{label} must be a finite number")
     number = float(value)
-    if not __import__("math").isfinite(number):
+    if not math.isfinite(number):
         raise ScenePackError(f"{label} must be a finite number")
     if minimum is not None and number < minimum:
         raise ScenePackError(f"{label} is below its minimum")
@@ -159,7 +160,7 @@ def _validate_v2_manifest(manifest: dict[str, Any]) -> set[str]:
     if high <= low:
         raise ScenePackError("terrain height range must be increasing")
     resolution = terrain["resolution"]
-    if resolution not in (256, 512):
+    if isinstance(resolution, bool) or not isinstance(resolution, int) or resolution not in (256, 512):
         raise ScenePackError("terrain.resolution must be 256 or 512")
     if terrain["heightmap"] != "terrain/heightmap.png" or terrain["splatmap"] != "terrain/splatmap.png":
         raise ScenePackError("terrain map paths must use the standard Scene Pack v2 paths")
@@ -409,11 +410,15 @@ def export_pack(manifest: dict[str, Any], asset_root: str | Path, output_path: s
     is_v2 = manifest.get("formatVersion") == 2
     if is_v2:
         expected_documents = {
-            "scene.json": (json.dumps(manifest["sceneDocument"], ensure_ascii=False, indent=2) + "\\n").encode("utf-8"),
-            "water/water.json": (json.dumps(manifest["waterDocument"], ensure_ascii=False, indent=2) + "\\n").encode("utf-8"),
+            "scene.json": manifest["sceneDocument"],
+            "water/water.json": manifest["waterDocument"],
         }
         for name, expected in expected_documents.items():
-            if payloads.get(name) != expected and json.loads(payloads.get(name, b"{}").decode("utf-8")) != json.loads(expected.decode("utf-8")):
+            try:
+                actual = json.loads(payloads[name].decode("utf-8"))
+            except (KeyError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise ScenePackError(f"invalid or missing v2 JSON asset: {name}") from exc
+            if actual != expected:
                 raise ScenePackError(f"asset does not match v2 document: {name}")
         if any(len(payloads[name]) > MAX_MANIFEST_BYTES for name in expected_documents):
             raise ScenePackError("v2 scene or water JSON exceeds size limit")
