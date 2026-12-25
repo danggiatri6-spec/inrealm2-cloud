@@ -24,9 +24,7 @@ if APP_ENV == "production" and len(PROVISIONING_KEY) < 32:
 # Separate administrative credential for scene moderation. It must never be
 # shared with Owner API clients or the owner-provisioning workflow.
 REVIEW_API_KEY = os.getenv("INREALM_REVIEW_API_KEY")
-if APP_ENV == "production" and not REVIEW_API_KEY:
-    raise RuntimeError("INREALM_REVIEW_API_KEY must be set in production")
-if APP_ENV == "production" and len(REVIEW_API_KEY) < 32:
+if REVIEW_API_KEY and len(REVIEW_API_KEY) < 32:
     raise RuntimeError("INREALM_REVIEW_API_KEY must contain at least 32 characters")
 if REVIEW_API_KEY and (
     REVIEW_API_KEY == PROVISIONING_KEY or REVIEW_API_KEY == OWNER_API_KEY
