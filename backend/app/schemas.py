@@ -170,7 +170,7 @@ class BindingOut(BaseModel):
 class RegionPresenceRequest(BaseModel):
     region_name: str
     region_corner: str
-    gateway_owner_id: str
+    gateway_owner_id: str | None = None
     avatar_id: str
 
 
