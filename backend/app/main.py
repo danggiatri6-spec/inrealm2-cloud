@@ -126,7 +126,7 @@ OPENAPI_ERROR_RESPONSES = {
     ("POST", "/api/v1/scenes"): {401: "Owner authentication failed."},
     ("GET", "/api/v1/scenes"): {401: "Owner authentication failed."},
     ("GET", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
-    ("PATCH", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 404: "Scene not found."},
+    ("PATCH", "/api/v1/scenes/{scene_id}"): {401: "Owner authentication failed.", 403: "Only InRealm administrators can change publication status.", 404: "Scene not found."},
     ("POST", "/api/v1/scenes/{scene_id}/duplicate"): {401: "Owner authentication failed.", 404: "Scene not found."},
     ("POST", "/api/v1/scenes/{scene_id}/assets/integrity-audit"): {
         401: "Owner authentication failed.",
