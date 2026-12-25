@@ -52,6 +52,7 @@ not an Owner API Key or the provisioning credential and must never be given to
 Imago clients.
 
 - `GET /api/v1/admin/scenes/pending-revisions` — list latest unreviewed revisions.
+- `GET /api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reviews` — retrieve the append-only decision history and rejection reasons.
 - `POST /api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve` — approve the latest pending revision and advance `approved_revision`.
 - `POST /api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reject` — reject the latest pending revision; a non-empty reason is required and recorded.
 
