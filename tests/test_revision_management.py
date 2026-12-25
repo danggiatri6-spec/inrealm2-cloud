@@ -217,6 +217,11 @@ class RevisionManagementApiTests(unittest.TestCase):
             2,
         )
 
+    def test_moderation_fails_closed_when_review_key_is_not_configured(self) -> None:
+        with patch("backend.app.routers.reviews.REVIEW_API_KEY", None):
+            response = self.client.get("/api/v1/admin/scenes/pending-revisions")
+        self.assertEqual(response.status_code, 503, response.text)
+
     def test_revision_history_is_newest_first_and_tenant_scoped(self) -> None:
         response = self.client.get(
             f"/api/v1/scenes/{self.scene_id}/revisions",
