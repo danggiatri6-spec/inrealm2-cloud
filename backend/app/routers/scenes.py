@@ -650,23 +650,7 @@ async def upload_terrain_water_revision(
         await upload_asset(scene_id, path, owner_id, db, upload)
 
     # Additional sceneDocument.assets are uploaded separately through the regular
-    # asset endpoint; create_revision verifies every referenced object before CAS.
-    missing_additional = [
-        path for path in refs
-        if path not in {"scene.json", "water/water.json", "terrain/heightmap.png", "terrain/splatmap.png"}
-        and not storage.exists(
-            (
-                db.query(Asset)
-                .filter(Asset.scene_id == scene_id, Asset.asset_path == path)
-                .order_by(Asset.id.desc())
-                .first().sha256
-            ) if db.query(Asset).filter(Asset.scene_id == scene_id, Asset.asset_path == path).first()
-            else ""
-        )
-    ]
-    if missing_additional:
-        raise HTTPException(status_code=422, detail=f"Missing additional scene assets: {', '.join(sorted(missing_additional))}")
-
+    # asset endpoint; create_revision verifies their ownership and storage presence.
     return create_revision(scene_id, RevisionCreate(manifest=manifest), owner_id, db)
 
 
