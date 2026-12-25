@@ -46,8 +46,10 @@ the new one.
 ## InRealm moderation
 
 Production must configure a separate `INREALM_REVIEW_API_KEY` (at least 32
-characters). It is not an Owner API Key or the provisioning credential and
-must never be given to Imago clients.
+characters) before enabling moderation. If it is absent, review endpoints fail
+closed with HTTP 503 while the rest of the Cloud API remains available. It is
+not an Owner API Key or the provisioning credential and must never be given to
+Imago clients.
 
 - `GET /api/v1/admin/scenes/pending-revisions` — list latest unreviewed revisions.
 - `POST /api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve` — approve the latest pending revision and advance `approved_revision`.
