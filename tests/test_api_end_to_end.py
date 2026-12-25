@@ -199,12 +199,40 @@ class CloudApiEndToEndTests(unittest.TestCase):
                 )
         self.assertEqual(revision.status_code, 201, revision.text)
 
-        published = self.client.patch(
+        owner_publish_attempt = self.client.patch(
             f"/api/v1/scenes/{scene_id}",
             headers=owner_headers,
             json={"status": "published"},
         )
-        self.assertEqual(published.status_code, 200, published.text)
+        self.assertEqual(owner_publish_attempt.status_code, 403, owner_publish_attempt.text)
+
+        review_key = "test-review-key-" + "y" * 40
+        review_headers = {"X-InRealm-Review-Key": review_key}
+        with patch("backend.app.routers.reviews.REVIEW_API_KEY", review_key):
+            pending = self.client.get("/api/v1/admin/scenes/pending-revisions", headers=review_headers)
+            self.assertEqual(pending.status_code, 200, pending.text)
+            self.assertEqual([row["scene_id"] for row in pending.json()], [scene_id])
+            approved = self.client.post(
+                f"/api/v1/admin/scenes/{scene_id}/revisions/1/approve",
+                headers=review_headers,
+                json={"reason": "Initial review passed"},
+            )
+        self.assertEqual(approved.status_code, 200, approved.text)
+        self.assertEqual(approved.json()["approved_revision"], 1)
+
+        # A new upload advances the draft pointer but must not replace the live
+        # approved revision until a separate InRealm admin approval occurs.
+        with patch("backend.app.storage.exists", return_value=True):
+            second_revision = self.client.post(
+                f"/api/v1/scenes/{scene_id}/revisions",
+                headers=owner_headers,
+                json={"manifest": manifest},
+            )
+        self.assertEqual(second_revision.status_code, 201, second_revision.text)
+        self.assertEqual(second_revision.json()["revision_number"], 2)
+        scene_state = self.client.get(f"/api/v1/scenes/{scene_id}", headers=owner_headers)
+        self.assertEqual(scene_state.json()["current_revision"], 2)
+        self.assertEqual(scene_state.json()["approved_revision"], 1)
 
         presence = self.client.post(
             "/api/v1/sl/region-presence",
@@ -223,6 +251,7 @@ class CloudApiEndToEndTests(unittest.TestCase):
                 stored_ticket.avatar_id,
                 sha256(b"avatar-e2e").hexdigest(),
             )
+            self.assertEqual(stored_ticket.revision_number, 1)
         preview_url = urlparse(presence.json()["url"])
         ticket = preview_url.path.rstrip("/").split("/")[-1]
         self.assertTrue(ticket)
