@@ -716,7 +716,6 @@ def create_revision(
         asset_map[path] = row
 
     if body.manifest.get("formatVersion") == 2:
-        from packages.scene_pack.inrealm_scene_pack import ScenePackError, validate_asset_bytes
         for path, expected_document in (
             ("scene.json", body.manifest.get("sceneDocument")),
             ("water/water.json", body.manifest.get("waterDocument")),
