@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 from .config import CORS_ALLOWED_ORIGINS, PUBLIC_VIEWER_BASE_URL, REDIS_URL
 from .database import engine, init_db
-from .routers import gateways, owners, preview, scenes, sl
+from .routers import gateways, owners, preview, reviews, scenes, sl
 from .schemas import ErrorBody, ErrorEnvelope
 from .services.rate_limit import _get_redis
 from .services.digest_lock import DigestLockUnavailable
@@ -44,6 +44,12 @@ def _openapi_with_auth_schemes() -> dict:
                 "bearerFormat": "opaque",
                 "description": "Owner API key supplied as a Bearer token.",
             },
+            "ReviewKey": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "X-InRealm-Review-Key",
+                "description": "InRealm-only scene moderation credential; never shared with owners or viewers.",
+            },
             "ProvisioningKey": {
                 "type": "apiKey",
                 "in": "header",
@@ -67,6 +73,8 @@ def _openapi_with_auth_schemes() -> dict:
             security = None
             if path.startswith("/api/v1/admin/owners"):
                 security = [{"ProvisioningKey": []}]
+            elif path.startswith("/api/v1/admin/scenes"):
+                security = [{"ReviewKey": []}]
             elif path == "/api/v1/sl/region-presence":
                 security = [{"GatewayToken": []}]
             elif (
@@ -89,6 +97,7 @@ def _openapi_with_auth_schemes() -> dict:
                             "authorization",
                             "x-api-key",
                             "x-inrealm-provisioning-key",
+                            "x-inrealm-review-key",
                             "x-inrealm-gateway",
                         }
                     )
@@ -212,6 +221,7 @@ app.add_middleware(
 
 app.include_router(owners.router)
 app.include_router(scenes.router)
+app.include_router(reviews.router)
 app.include_router(gateways.router)
 app.include_router(sl.router)
 app.include_router(preview.router)
