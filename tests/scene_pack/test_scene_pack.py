@@ -43,6 +43,79 @@ class ScenePackTests(unittest.TestCase):
     def test_manifest_returns_referenced_assets(self):
         self.assertEqual(validate_manifest(sample_manifest()), {"assets/models/chair.glb"})
 
+    def test_v2_manifest_returns_scene_and_terrain_asset_references(self):
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 2,
+            "scene": {"id": "scene_v2", "title": "Terrain World"},
+            "sceneDocument": {
+                "version": 2,
+                "terrain": {
+                    "sizeMeters": 256,
+                    "heightRangeMeters": [0, 80],
+                    "heightmap": "terrain/heightmap.png",
+                    "splatmap": "terrain/splatmap.png",
+                    "resolution": 256,
+                },
+                "water": "water/water.json",
+                "environment": {
+                    "skySource": "sl-native",
+                    "weather": "clear",
+                    "timeOfDay": 12,
+                    "fogDensity": 0.1,
+                },
+            },
+            "waterDocument": {
+                "enabled": True,
+                "levelY": 0,
+                "shallowColor": "#38c9c0",
+                "deepColor": "#06466b",
+                "ocean": {
+                    "enabled": True,
+                    "levelMeters": 0,
+                    "shallowColor": "#38c9c0",
+                    "deepColor": "#06466b",
+                    "waveAmplitude": 0.4,
+                    "waveFrequency": 1.2,
+                    "horizonFog": True,
+                },
+                "lakes": [{
+                    "id": "lake_1",
+                    "center": {"x": 20, "z": 30},
+                    "radiusMeters": 12,
+                    "elevationMeters": 4,
+                    "rippleStrength": 0.2,
+                }],
+                "streams": [{
+                    "id": "stream_1",
+                    "points": [{"x": 0, "z": 0}, {"x": 10, "z": 10}, {"x": 20, "z": 15}],
+                    "widthMeters": 3,
+                    "flowSpeed": 1.2,
+                    "foamIntensity": 0.3,
+                }],
+            },
+        }
+        self.assertEqual(
+            validate_manifest(manifest),
+            {"scene.json", "water/water.json", "terrain/heightmap.png", "terrain/splatmap.png"},
+        )
+
+    def test_v2_terrain_png_requires_grayscale_height_and_rgb_splat(self):
+        def png(color_type: int) -> bytes:
+            return (
+                b"\x89PNG\r\n\x1a\n"
+                + struct.pack(">I", 13)
+                + b"IHDR"
+                + struct.pack(">II", 256, 256)
+                + bytes([8, color_type, 0, 0, 0])
+                + b"\x00\x00\x00\x00"
+            )
+
+        validate_asset_bytes("terrain/heightmap.png", png(0))
+        validate_asset_bytes("terrain/splatmap.png", png(2))
+        with self.assertRaises(ScenePackError):
+            validate_asset_bytes("terrain/splatmap.png", png(0))
+
     def test_rejects_parent_traversal(self):
         manifest = sample_manifest()
         manifest["content"]["models"][0]["asset"] = "../../outside.glb"
