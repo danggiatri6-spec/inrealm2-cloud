@@ -21,7 +21,7 @@ class PreviewTicketTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.session = Session(self.engine)
         self.raw_ticket = "tkt_one_time_test_token"
-        scene = Scene(id="scene-preview", owner_id="owner-preview", title="Preview Scene", visibility="unlisted", status="published")
+        scene = Scene(id="scene-preview", owner_id="owner-preview", title="Preview Scene", visibility="unlisted", status="published", approved_revision=1)
         self.session.add(scene)
         self.session.add(GatewayCredential(id="gateway-preview", owner_id="owner-preview", token_hash="g" * 64))
         self.session.flush()
@@ -140,6 +140,18 @@ class PreviewTicketTests(unittest.TestCase):
                 self.assertEqual(ctx.exception.status_code, 404)
                 ticket = self.session.query(PreviewTicket).filter_by(id="pt-preview").one()
                 self.assertFalse(ticket.redeemed)
+
+    def test_ticket_for_superseded_approved_revision_cannot_be_redeemed(self) -> None:
+        scene = self.session.query(Scene).filter_by(id="scene-preview").one()
+        scene.approved_revision = 2
+        self.session.add(SceneRevision(scene_id=scene.id, revision_number=2, manifest_json=json.dumps({"format": "inrealm-scene-pack", "formatVersion": 1})))
+        self.session.commit()
+
+        with self.assertRaises(HTTPException) as ctx:
+            preview_bootstrap(self.raw_ticket, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
+        ticket = self.session.query(PreviewTicket).filter_by(id="pt-preview").one()
+        self.assertFalse(ticket.redeemed)
 
     def test_ticket_can_be_redeemed_only_once(self) -> None:
         result = preview_bootstrap(self.raw_ticket, db=self.session)
