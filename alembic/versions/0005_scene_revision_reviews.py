@@ -33,6 +33,7 @@ def upgrade() -> None:
         sa.Column("reason", sa.Text(), nullable=False, server_default=""),
         sa.Column("reviewer", sa.String(length=128), nullable=False, server_default="inrealm-admin"),
         sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=False),
+        sa.UniqueConstraint("scene_id", "revision_number", name="uq_scene_revision_review"),
         sa.CheckConstraint(
             "decision IN ('approved', 'rejected')",
             name="ck_scene_revision_review_decision",
