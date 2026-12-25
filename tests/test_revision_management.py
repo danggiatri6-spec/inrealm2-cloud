@@ -121,7 +121,7 @@ class RevisionManagementApiTests(unittest.TestCase):
     @staticmethod
     def terrain_png(color_type: int) -> bytes:
         return (
-            b"\\x89PNG\\r\\n\\x1a\\n"
+            b"\x89PNG\r\n\x1a\n"
             + struct.pack(">I", 13)
             + b"IHDR"
             + struct.pack(">II", 256, 256)
