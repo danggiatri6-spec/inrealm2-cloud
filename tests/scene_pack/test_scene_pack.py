@@ -85,6 +85,12 @@ class ScenePackTests(unittest.TestCase):
                     "radiusMeters": 12,
                     "elevationMeters": 4,
                     "rippleStrength": 0.2,
+                    "boundaryPoints": [
+                        {"x": 12, "z": 24},
+                        {"x": 28, "z": 20},
+                        {"x": 34, "z": 36},
+                        {"x": 18, "z": 42},
+                    ],
                 }],
                 "streams": [{
                     "id": "stream_1",
@@ -103,6 +109,11 @@ class ScenePackTests(unittest.TestCase):
         inconsistent_legacy["waterDocument"]["enabled"] = False
         with self.assertRaises(ScenePackError):
             validate_manifest(inconsistent_legacy)
+
+        invalid_boundary = json.loads(json.dumps(manifest))
+        invalid_boundary["waterDocument"]["lakes"][0]["boundaryPoints"][1]["x"] = float("nan")
+        with self.assertRaises(ScenePackError):
+            validate_manifest(invalid_boundary)
 
     def test_v2_terrain_png_requires_grayscale_height_and_rgb_splat(self):
         def png(color_type: int) -> bytes:
