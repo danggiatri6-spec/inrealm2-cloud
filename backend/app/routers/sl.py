@@ -108,14 +108,14 @@ def region_presence(
     # must remain private even when a region binding exists.
     if scene.visibility not in {"unlisted", "public"}:
         raise HTTPException(status_code=404, detail="No published Scene mapping for this gateway")
-    if scene.current_revision < 1:
-        raise HTTPException(status_code=404, detail="Bound Scene has no revision")
+    if scene.approved_revision < 1:
+        raise HTTPException(status_code=404, detail="Bound Scene has no approved revision")
 
     rev = (
         db.query(SceneRevision)
         .filter(
             SceneRevision.scene_id == scene.id,
-            SceneRevision.revision_number == scene.current_revision,
+            SceneRevision.revision_number == scene.approved_revision,
         )
         .one_or_none()
     )
@@ -127,7 +127,7 @@ def region_presence(
         id=new_opaque_id("pt_"),
         ticket_hash=hash_token(raw_ticket),
         scene_id=scene.id,
-        revision_number=scene.current_revision,
+        revision_number=scene.approved_revision,
         avatar_id=avatar_scope,  # retain only a one-way hash of the external SL identifier
         gateway_id=gateway.id,
         expires_at=datetime.now(timezone.utc) + timedelta(seconds=PREVIEW_TICKET_TTL),
