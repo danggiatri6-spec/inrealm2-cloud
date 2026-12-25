@@ -321,7 +321,7 @@ def _validate_gltf_document(document: Any, path: str) -> None:
 def validate_asset_bytes(path: str, data: bytes) -> None:
     suffix = Path(path).suffix.lower()
     if path in ("terrain/heightmap.png", "terrain/splatmap.png"):
-        if len(data) < 33 or data[:8] != b"\\x89PNG\\r\\n\\x1a\\n" or data[12:16] != b"IHDR":
+        if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
             raise ScenePackError(f"invalid terrain PNG header: {path}")
         width, height = struct.unpack(">II", data[16:24])
         bit_depth, color_type, compression, filtering, interlace = data[24:29]
