@@ -86,6 +86,15 @@ def _validate_v2_water(water: Any) -> None:
     for key in ("shallowColor", "deepColor"):
         if not isinstance(ocean[key], str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", ocean[key]):
             raise ScenePackError(f"water.ocean.{key} must be a six-digit hex color")
+    legacy_pairs = {
+        "enabled": ocean["enabled"],
+        "levelY": ocean["levelMeters"],
+        "shallowColor": ocean["shallowColor"],
+        "deepColor": ocean["deepColor"],
+    }
+    for key, expected in legacy_pairs.items():
+        if key in water and water[key] != expected:
+            raise ScenePackError(f"legacy water.{key} must match water.ocean")
 
     lakes = water["lakes"]
     if not isinstance(lakes, list) or len(lakes) > 512:
@@ -320,7 +329,7 @@ def _validate_gltf_document(document: Any, path: str) -> None:
                     raise ScenePackError(f"glTF external URI is not allowed in v1; embed resources as data URIs or use GLB: {path}")
 
 
-def validate_asset_bytes(path: str, data: bytes) -> None:
+def validate_asset_bytes(path: str, data: bytes, *, expected_resolution: int | None = None) -> None:
     suffix = Path(path).suffix.lower()
     if path in ("terrain/heightmap.png", "terrain/splatmap.png"):
         if len(data) < 33 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
@@ -330,6 +339,8 @@ def validate_asset_bytes(path: str, data: bytes) -> None:
         expected_type = 0 if path.endswith("heightmap.png") else 2
         if width not in (256, 512) or height != width:
             raise ScenePackError(f"terrain PNG must be square 256x256 or 512x512: {path}")
+        if expected_resolution is not None and (width != expected_resolution or height != expected_resolution):
+            raise ScenePackError(f"terrain PNG dimensions must match scene.json resolution {expected_resolution}: {path}")
         if bit_depth != 8 or color_type != expected_type or compression != 0 or filtering != 0 or interlace != 0:
             raise ScenePackError(f"terrain PNG must be 8-bit {'grayscale' if expected_type == 0 else 'RGB'}: {path}")
     if path.startswith("assets/environment/"):
