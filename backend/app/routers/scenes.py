@@ -699,7 +699,10 @@ def create_revision(
         # Scene Pack rules also apply to direct Cloud API uploads. Validate
         # glTF/GLB payloads at publish time so external buffer/image URIs
         # cannot bypass the self-contained asset policy.
-        if path.startswith("assets/models/") and path.lower().endswith((".gltf", ".glb")):
+        if (
+            (path.startswith("assets/models/") and path.lower().endswith((".gltf", ".glb")))
+            or path in ("terrain/heightmap.png", "terrain/splatmap.png")
+        ):
             asset_data = storage.get_bytes(row.sha256)
             if asset_data is None:
                 raise HTTPException(status_code=422, detail=f"Missing model bytes for path: {path}")
@@ -711,6 +714,23 @@ def create_revision(
                     detail=f"Invalid model asset {path}: {exc}",
                 ) from exc
         asset_map[path] = row
+
+    if body.manifest.get("formatVersion") == 2:
+        from packages.scene_pack.inrealm_scene_pack import ScenePackError, validate_asset_bytes
+        for path, expected_document in (
+            ("scene.json", body.manifest.get("sceneDocument")),
+            ("water/water.json", body.manifest.get("waterDocument")),
+        ):
+            row = asset_map[path]
+            payload = storage.get_bytes(row.sha256)
+            if payload is None:
+                raise HTTPException(status_code=422, detail=f"Missing JSON asset bytes for path: {path}")
+            try:
+                actual_document = json.loads(payload.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise HTTPException(status_code=422, detail=f"Invalid JSON asset: {path}") from exc
+            if actual_document != expected_document:
+                raise HTTPException(status_code=422, detail=f"JSON asset does not match revision manifest: {path}")
 
     with digest_locks({asset.sha256 for asset in asset_map.values()}):
         # Claim the next revision number with compare-and-swap. Without this
