@@ -234,6 +234,25 @@ class CloudApiEndToEndTests(unittest.TestCase):
         self.assertEqual(scene_state.json()["current_revision"], 2)
         self.assertEqual(scene_state.json()["approved_revision"], 1)
 
+        with patch("backend.app.routers.reviews.REVIEW_API_KEY", review_key):
+            pending_update = self.client.get("/api/v1/admin/scenes/pending-revisions", headers=review_headers)
+            self.assertEqual(pending_update.status_code, 200, pending_update.text)
+            self.assertEqual(pending_update.json()[0]["revision_number"], 2)
+            missing_reason = self.client.post(
+                f"/api/v1/admin/scenes/{scene_id}/revisions/2/reject",
+                headers=review_headers,
+                json={"reason": "   "},
+            )
+            self.assertEqual(missing_reason.status_code, 422, missing_reason.text)
+            rejected = self.client.post(
+                f"/api/v1/admin/scenes/{scene_id}/revisions/2/reject",
+                headers=review_headers,
+                json={"reason": "Terrain map needs correction"},
+            )
+        self.assertEqual(rejected.status_code, 200, rejected.text)
+        self.assertEqual(rejected.json()["approved_revision"], 1)
+        self.assertEqual(rejected.json()["decision"], "rejected")
+
         presence = self.client.post(
             "/api/v1/sl/region-presence",
             headers={"X-InRealm-Gateway": gateway["token"]},
