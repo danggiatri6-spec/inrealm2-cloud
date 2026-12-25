@@ -631,8 +631,9 @@ async def upload_terrain_water_revision(
             validate_manifest,
         )
         validate_manifest(manifest)
-        validate_asset_bytes("terrain/heightmap.png", height_bytes)
-        validate_asset_bytes("terrain/splatmap.png", splat_bytes)
+        expected_resolution = scene_document["terrain"]["resolution"]
+        validate_asset_bytes("terrain/heightmap.png", height_bytes, expected_resolution=expected_resolution)
+        validate_asset_bytes("terrain/splatmap.png", splat_bytes, expected_resolution=expected_resolution)
     except ImportError as exc:
         raise HTTPException(status_code=503, detail="Scene Pack validator is unavailable") from exc
     except Exception as exc:
@@ -684,6 +685,10 @@ def create_revision(
         raise HTTPException(status_code=422, detail=f"Invalid manifest: {exc}") from exc
 
     # Ensure every referenced asset exists for this scene
+    expected_terrain_resolution = (
+        body.manifest["sceneDocument"]["terrain"]["resolution"]
+        if body.manifest.get("formatVersion") == 2 else None
+    )
     asset_map: dict[str, Asset] = {}
     for path in refs:
         # Prefer the newest matching path (highest id)
@@ -706,7 +711,7 @@ def create_revision(
             if asset_data is None:
                 raise HTTPException(status_code=422, detail=f"Missing model bytes for path: {path}")
             try:
-                validate_asset_bytes(path, asset_data)
+                validate_asset_bytes(path, asset_data, expected_resolution=expected_terrain_resolution)
             except ScenePackError as exc:
                 raise HTTPException(
                     status_code=422,
