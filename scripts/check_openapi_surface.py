@@ -16,10 +16,12 @@ REQUIRED_SECURITY_SCHEMES = {
         "name": "X-InRealm-Provisioning-Key",
     },
     "GatewayToken": {"type": "apiKey", "in": "header", "name": "X-InRealm-Gateway"},
+    "ReviewKey": {"type": "apiKey", "in": "header", "name": "X-InRealm-Review-Key"},
 }
 OWNER_SECURITY = [{"OwnerApiKey": []}, {"OwnerBearer": []}]
 PROVISIONING_SECURITY = [{"ProvisioningKey": []}]
 GATEWAY_SECURITY = [{"GatewayToken": []}]
+REVIEW_SECURITY = [{"ReviewKey": []}]
 
 REQUIRED_OPERATIONS = {
     "/api/v1/admin/owners": {"post"},
@@ -32,6 +34,10 @@ REQUIRED_OPERATIONS = {
     "/api/v1/scenes/{scene_id}/assets/repair/{asset_path}": {"post"},
     "/api/v1/scenes/{scene_id}/assets/{asset_path}": {"put"},
     "/api/v1/scenes/{scene_id}/revisions": {"get", "post"},
+    "/api/v1/scenes/{scene_id}/terrain-water": {"post"},
+    "/api/v1/admin/scenes/pending-revisions": {"get"},
+    "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve": {"post"},
+    "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reject": {"post"},
     "/api/v1/scenes/{scene_id}/revisions/{revision_number}": {"get"},
     "/api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}": {"get"},
     "/api/v1/scenes/{scene_id}/revisions/{revision_number}/restore": {"post"},
@@ -166,6 +172,10 @@ def main() -> int:
         ("POST", "/api/v1/scenes/{scene_id}/assets/repair/{asset_path}"): {"400", "401", "404", "413", "422", "429", "503"},
         ("PUT", "/api/v1/scenes/{scene_id}/assets/{asset_path}"): {"400", "401", "404", "413", "503"},
         ("POST", "/api/v1/scenes/{scene_id}/revisions"): {"401", "404", "409", "422", "503"},
+        ("POST", "/api/v1/scenes/{scene_id}/terrain-water"): {"401", "404", "409", "413", "422", "503"},
+        ("GET", "/api/v1/admin/scenes/pending-revisions"): {"401", "503"},
+        ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve"): {"401", "404", "409", "503"},
+        ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reject"): {"401", "404", "409", "422", "503"},
         ("GET", "/api/v1/scenes/{scene_id}/revisions"): {"401", "404"},
         ("GET", "/api/v1/scenes/{scene_id}/revisions/{revision_number}"): {"401", "404"},
         ("GET", "/api/v1/scenes/{scene_id}/revisions/{from_revision}/compare/{to_revision}"): {"401", "404", "422"},
@@ -203,6 +213,8 @@ def main() -> int:
             expected_security = None
             if path.startswith("/api/v1/admin/owners"):
                 expected_security = PROVISIONING_SECURITY
+            elif path.startswith("/api/v1/admin/scenes"):
+                expected_security = REVIEW_SECURITY
             elif path == "/api/v1/sl/region-presence":
                 expected_security = GATEWAY_SECURITY
             elif (
@@ -227,6 +239,7 @@ def main() -> int:
                 "authorization",
                 "x-api-key",
                 "x-inrealm-provisioning-key",
+                "x-inrealm-review-key",
                 "x-inrealm-gateway",
             }
             if auth_headers:
