@@ -119,17 +119,17 @@ class RevisionManagementApiTests(unittest.TestCase):
         self.engine.dispose()
 
     @staticmethod
-    def terrain_png(color_type: int) -> bytes:
+    def terrain_png(color_type: int, resolution: int = 256) -> bytes:
         return (
             b"\x89PNG\r\n\x1a\n"
             + struct.pack(">I", 13)
             + b"IHDR"
-            + struct.pack(">II", 256, 256)
+            + struct.pack(">II", resolution, resolution)
             + bytes([8, color_type, 0, 0, 0])
             + b"\x00\x00\x00\x00"
         )
 
-    def terrain_water_files(self, *, splat_color_type: int = 2):
+    def terrain_water_files(self, *, splat_color_type: int = 2, splat_resolution: int = 256):
         scene_document = {
             "version": 2,
             "terrain": {
@@ -168,7 +168,7 @@ class RevisionManagementApiTests(unittest.TestCase):
             "scene_json": ("scene.json", json.dumps(scene_document), "application/json"),
             "water_json": ("water.json", json.dumps(water_document), "application/json"),
             "heightmap": ("heightmap.png", self.terrain_png(0), "image/png"),
-            "splatmap": ("splatmap.png", self.terrain_png(splat_color_type), "image/png"),
+            "splatmap": ("splatmap.png", self.terrain_png(splat_color_type, splat_resolution), "image/png"),
         }
 
     def test_scene_pack_v2_terrain_water_upload_creates_revision(self) -> None:
@@ -199,6 +199,19 @@ class RevisionManagementApiTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 422)
         self.assertIn("8-bit RGB", response.text)
+        self.assertEqual(
+            self.client.get(f"/api/v1/scenes/{self.scene_id}", headers=self.owner_headers).json()["current_revision"],
+            2,
+        )
+
+    def test_scene_pack_v2_rejects_map_resolution_mismatch_before_upload(self) -> None:
+        response = self.client.post(
+            f"/api/v1/scenes/{self.scene_id}/terrain-water",
+            headers=self.owner_headers,
+            files=self.terrain_water_files(splat_resolution=512),
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("match scene.json resolution", response.text)
         self.assertEqual(
             self.client.get(f"/api/v1/scenes/{self.scene_id}", headers=self.owner_headers).json()["current_revision"],
             2,
