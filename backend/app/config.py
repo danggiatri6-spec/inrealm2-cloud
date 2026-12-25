@@ -21,6 +21,14 @@ if APP_ENV == "production" and not PROVISIONING_KEY:
 if APP_ENV == "production" and len(PROVISIONING_KEY) < 32:
     raise RuntimeError("INREALM_PROVISIONING_KEY must contain at least 32 characters")
 
+# Separate administrative credential for scene moderation. It must never be
+# shared with Owner API clients or the owner-provisioning workflow.
+REVIEW_API_KEY = os.getenv("INREALM_REVIEW_API_KEY")
+if APP_ENV == "production" and not REVIEW_API_KEY:
+    raise RuntimeError("INREALM_REVIEW_API_KEY must be set in production")
+if APP_ENV == "production" and len(REVIEW_API_KEY) < 32:
+    raise RuntimeError("INREALM_REVIEW_API_KEY must contain at least 32 characters")
+
 REDIS_URL = os.getenv("INREALM_REDIS_URL")
 if APP_ENV == "production" and not REDIS_URL:
     raise RuntimeError("INREALM_REDIS_URL must be set in production")
