@@ -99,6 +99,10 @@ class ScenePackTests(unittest.TestCase):
             validate_manifest(manifest),
             {"scene.json", "water/water.json", "terrain/heightmap.png", "terrain/splatmap.png"},
         )
+        inconsistent_legacy = json.loads(json.dumps(manifest))
+        inconsistent_legacy["waterDocument"]["enabled"] = False
+        with self.assertRaises(ScenePackError):
+            validate_manifest(inconsistent_legacy)
 
     def test_v2_terrain_png_requires_grayscale_height_and_rgb_splat(self):
         def png(color_type: int) -> bytes:
@@ -111,8 +115,10 @@ class ScenePackTests(unittest.TestCase):
                 + b"\x00\x00\x00\x00"
             )
 
-        validate_asset_bytes("terrain/heightmap.png", png(0))
-        validate_asset_bytes("terrain/splatmap.png", png(2))
+        validate_asset_bytes("terrain/heightmap.png", png(0), expected_resolution=256)
+        validate_asset_bytes("terrain/splatmap.png", png(2), expected_resolution=256)
+        with self.assertRaises(ScenePackError):
+            validate_asset_bytes("terrain/heightmap.png", png(0), expected_resolution=512)
         with self.assertRaises(ScenePackError):
             validate_asset_bytes("terrain/splatmap.png", png(0))
 
