@@ -255,6 +255,13 @@ class CloudApiEndToEndTests(unittest.TestCase):
         self.assertEqual(rejected.status_code, 200, rejected.text)
         self.assertEqual(rejected.json()["approved_revision"], 1)
         self.assertEqual(rejected.json()["decision"], "rejected")
+        with patch("backend.app.routers.reviews.REVIEW_API_KEY", review_key):
+            review_history = self.client.get(
+                f"/api/v1/admin/scenes/{scene_id}/revisions/2/reviews",
+                headers=review_headers,
+            )
+        self.assertEqual(review_history.status_code, 200, review_history.text)
+        self.assertEqual(review_history.json()[0]["reason"], "Terrain map needs correction")
 
         presence = self.client.post(
             "/api/v1/sl/region-presence",
