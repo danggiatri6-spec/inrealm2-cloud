@@ -20,7 +20,7 @@ class AssetGrantDeliveryTests(unittest.TestCase):
         Base.metadata.create_all(self.engine)
         self.session = Session(self.engine)
         self.raw_grant = "gr_test_asset_delivery_token"
-        scene = Scene(id="scene-grant-a", owner_id="owner-a", title="Scene A", visibility="unlisted", status="published")
+        scene = Scene(id="scene-grant-a", owner_id="owner-a", title="Scene A", visibility="unlisted", status="published", approved_revision=1)
         self.session.add(scene)
         self.session.add(GatewayCredential(id="gateway-grant", owner_id="owner-a", token_hash="g" * 64))
         self.session.flush()
@@ -159,6 +159,18 @@ class AssetGrantDeliveryTests(unittest.TestCase):
                     with self.assertRaises(HTTPException) as ctx:
                         deliver_asset(self.raw_grant, db=self.session)
                     self.assertEqual(ctx.exception.status_code, 404)
+        get_bytes.assert_not_called()
+
+    def test_grant_for_superseded_approved_revision_is_rejected(self) -> None:
+        scene = self.session.query(Scene).filter_by(id="scene-grant-a").one()
+        scene.approved_revision = 2
+        self.session.add(SceneRevision(scene_id=scene.id, revision_number=2, manifest_json='{"format":"inrealm-scene-pack","formatVersion":1}'))
+        self.session.commit()
+
+        with patch("backend.app.routers.preview.storage.get_bytes") as get_bytes:
+            with self.assertRaises(HTTPException) as ctx:
+                deliver_asset(self.raw_grant, db=self.session)
+        self.assertEqual(ctx.exception.status_code, 404)
         get_bytes.assert_not_called()
 
     def test_valid_grant_delivers_only_its_revision_asset(self) -> None:
