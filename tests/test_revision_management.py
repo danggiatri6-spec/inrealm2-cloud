@@ -126,7 +126,7 @@ class RevisionManagementApiTests(unittest.TestCase):
             + b"IHDR"
             + struct.pack(">II", 256, 256)
             + bytes([8, color_type, 0, 0, 0])
-            + b"\\x00\\x00\\x00\\x00"
+            + b"\x00\x00\x00\x00"
         )
 
     def terrain_water_files(self, *, splat_color_type: int = 2):
