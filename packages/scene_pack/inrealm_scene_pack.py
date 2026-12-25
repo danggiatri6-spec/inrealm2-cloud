@@ -43,10 +43,161 @@ def _number_array(value: Any, length: int, label: str) -> None:
         raise ScenePackError(f"{label} must contain exactly {length} numbers")
 
 
+def _finite_number(value: Any, label: str, minimum: float | None = None, maximum: float | None = None) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ScenePackError(f"{label} must be a finite number")
+    number = float(value)
+    if not __import__("math").isfinite(number):
+        raise ScenePackError(f"{label} must be a finite number")
+    if minimum is not None and number < minimum:
+        raise ScenePackError(f"{label} is below its minimum")
+    if maximum is not None and number > maximum:
+        raise ScenePackError(f"{label} is above its maximum")
+    return number
+
+
+def _validate_v2_water(water: Any) -> None:
+    if not isinstance(water, dict):
+        raise ScenePackError("water document must be an object")
+    allowed = {"enabled", "levelY", "shallowColor", "deepColor", "ocean", "lakes", "streams"}
+    if set(water) - allowed or not {"ocean", "lakes", "streams"}.issubset(water):
+        raise ScenePackError("water document must contain ocean, lakes, and streams only")
+    for key in ("enabled",):
+        if key in water and not isinstance(water[key], bool):
+            raise ScenePackError(f"water.{key} must be boolean")
+    for key in ("levelY",):
+        if key in water:
+            _finite_number(water[key], f"water.{key}")
+    for key in ("shallowColor", "deepColor"):
+        if key in water and (not isinstance(water[key], str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", water[key])):
+            raise ScenePackError(f"water.{key} must be a six-digit hex color")
+
+    ocean = water["ocean"]
+    ocean_keys = {"enabled", "levelMeters", "shallowColor", "deepColor", "waveAmplitude", "waveFrequency", "horizonFog"}
+    if not isinstance(ocean, dict) or set(ocean) - ocean_keys or not ocean_keys.issubset(ocean):
+        raise ScenePackError("water.ocean has missing or unsupported fields")
+    if not isinstance(ocean["enabled"], bool) or not isinstance(ocean["horizonFog"], bool):
+        raise ScenePackError("water.ocean enabled and horizonFog must be boolean")
+    _finite_number(ocean["levelMeters"], "water.ocean.levelMeters")
+    _finite_number(ocean["waveAmplitude"], "water.ocean.waveAmplitude", 0, 20)
+    _finite_number(ocean["waveFrequency"], "water.ocean.waveFrequency", 0, 100)
+    for key in ("shallowColor", "deepColor"):
+        if not isinstance(ocean[key], str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", ocean[key]):
+            raise ScenePackError(f"water.ocean.{key} must be a six-digit hex color")
+
+    lakes = water["lakes"]
+    if not isinstance(lakes, list) or len(lakes) > 512:
+        raise ScenePackError("water.lakes must be an array with at most 512 entries")
+    lake_ids: set[str] = set()
+    for lake in lakes:
+        if not isinstance(lake, dict) or set(lake) != {"id", "center", "radiusMeters", "elevationMeters", "rippleStrength"}:
+            raise ScenePackError("each lake must contain id, center, radiusMeters, elevationMeters, and rippleStrength")
+        lake_id = lake["id"]
+        if not isinstance(lake_id, str) or not lake_id or len(lake_id) > 128 or lake_id in lake_ids:
+            raise ScenePackError("lake ids must be unique non-empty strings")
+        lake_ids.add(lake_id)
+        center = lake["center"]
+        if not isinstance(center, dict) or set(center) != {"x", "z"}:
+            raise ScenePackError("lake.center must contain x and z")
+        _finite_number(center["x"], "lake.center.x")
+        _finite_number(center["z"], "lake.center.z")
+        _finite_number(lake["radiusMeters"], "lake.radiusMeters", 0.1, 100000)
+        _finite_number(lake["elevationMeters"], "lake.elevationMeters")
+        _finite_number(lake["rippleStrength"], "lake.rippleStrength", 0, 1)
+
+    streams = water["streams"]
+    if not isinstance(streams, list) or len(streams) > 512:
+        raise ScenePackError("water.streams must be an array with at most 512 entries")
+    stream_ids: set[str] = set()
+    for stream in streams:
+        if not isinstance(stream, dict) or set(stream) != {"id", "points", "widthMeters", "flowSpeed", "foamIntensity"}:
+            raise ScenePackError("each stream must contain id, points, widthMeters, flowSpeed, and foamIntensity")
+        stream_id = stream["id"]
+        if not isinstance(stream_id, str) or not stream_id or len(stream_id) > 128 or stream_id in stream_ids:
+            raise ScenePackError("stream ids must be unique non-empty strings")
+        stream_ids.add(stream_id)
+        points = stream["points"]
+        if not isinstance(points, list) or not 3 <= len(points) <= 256:
+            raise ScenePackError("stream.points must contain between 3 and 256 points")
+        for point in points:
+            if not isinstance(point, dict) or set(point) != {"x", "z"}:
+                raise ScenePackError("stream points must contain x and z")
+            _finite_number(point["x"], "stream.point.x")
+            _finite_number(point["z"], "stream.point.z")
+        _finite_number(stream["widthMeters"], "stream.widthMeters", 0.1, 10000)
+        _finite_number(stream["flowSpeed"], "stream.flowSpeed", 0, 100)
+        _finite_number(stream["foamIntensity"], "stream.foamIntensity", 0, 1)
+
+
+def _validate_v2_manifest(manifest: dict[str, Any]) -> set[str]:
+    if set(manifest) != {"format", "formatVersion", "scene", "sceneDocument", "waterDocument"}:
+        raise ScenePackError("v2 manifest must contain format, formatVersion, scene, sceneDocument, and waterDocument")
+    if manifest.get("format") != FORMAT or manifest.get("formatVersion") != 2:
+        raise ScenePackError("unsupported Scene Pack format or version")
+    scene = manifest.get("scene")
+    if not isinstance(scene, dict) or set(scene) - {"id", "title", "description", "createdAt", "updatedAt"}:
+        raise ScenePackError("v2 scene identity contains unsupported fields")
+    if not isinstance(scene.get("id"), str) or not scene["id"] or len(scene["id"]) > 128 or not all(c.isascii() and (c.isalnum() or c in "_-") for c in scene["id"]):
+        raise ScenePackError("v2 scene.id is invalid")
+    if not isinstance(scene.get("title"), str) or not scene["title"].strip() or len(scene["title"]) > 160:
+        raise ScenePackError("v2 scene.title is invalid")
+
+    document = manifest.get("sceneDocument")
+    if not isinstance(document, dict) or set(document) - {"version", "terrain", "water", "environment", "assets"}:
+        raise ScenePackError("sceneDocument contains unsupported fields")
+    if document.get("version") != 2:
+        raise ScenePackError("sceneDocument.version must be 2")
+    terrain = document.get("terrain")
+    if not isinstance(terrain, dict) or set(terrain) != {"sizeMeters", "heightRangeMeters", "heightmap", "splatmap", "resolution"}:
+        raise ScenePackError("sceneDocument.terrain has missing or unsupported fields")
+    _finite_number(terrain["sizeMeters"], "terrain.sizeMeters", 0.01, 1000000)
+    height_range = terrain["heightRangeMeters"]
+    if not isinstance(height_range, list) or len(height_range) != 2:
+        raise ScenePackError("terrain.heightRangeMeters must contain two numbers")
+    low = _finite_number(height_range[0], "terrain.heightRangeMeters[0]")
+    high = _finite_number(height_range[1], "terrain.heightRangeMeters[1]")
+    if high <= low:
+        raise ScenePackError("terrain height range must be increasing")
+    resolution = terrain["resolution"]
+    if resolution not in (256, 512):
+        raise ScenePackError("terrain.resolution must be 256 or 512")
+    if terrain["heightmap"] != "terrain/heightmap.png" or terrain["splatmap"] != "terrain/splatmap.png":
+        raise ScenePackError("terrain map paths must use the standard Scene Pack v2 paths")
+    if document.get("water") != "water/water.json":
+        raise ScenePackError("sceneDocument.water must be water/water.json")
+    environment = document.get("environment")
+    if not isinstance(environment, dict) or set(environment) != {"skySource", "weather", "timeOfDay", "fogDensity"}:
+        raise ScenePackError("sceneDocument.environment has missing or unsupported fields")
+    if environment["skySource"] not in ("sl-native", "custom"):
+        raise ScenePackError("environment.skySource is invalid")
+    if environment["weather"] not in ("clear", "sunset", "night", "cloudy", "light-rain", "heavy-rain", "snow"):
+        raise ScenePackError("environment.weather is invalid")
+    _finite_number(environment["timeOfDay"], "environment.timeOfDay", 0, 24)
+    _finite_number(environment["fogDensity"], "environment.fogDensity", 0, 1)
+    _validate_v2_water(manifest.get("waterDocument"))
+
+    refs = {"scene.json", "water/water.json", "terrain/heightmap.png", "terrain/splatmap.png"}
+    assets = document.get("assets", [])
+    if not isinstance(assets, list) or len(assets) > MAX_FILES:
+        raise ScenePackError("sceneDocument.assets must be an array with at most 2000 entries")
+    for asset in assets:
+        if not isinstance(asset, dict) or set(asset) != {"path", "contentType"}:
+            raise ScenePackError("sceneDocument asset entries must contain path and contentType")
+        path = _asset_path(asset["path"])
+        if path in refs:
+            raise ScenePackError("sceneDocument asset path is duplicated")
+        if not isinstance(asset["contentType"], str) or len(asset["contentType"]) > 128:
+            raise ScenePackError("sceneDocument asset contentType is invalid")
+        refs.add(path)
+    return refs
+
+
 def validate_manifest(manifest: Any) -> set[str]:
     """Validate v1 structure and return all directly referenced asset paths."""
     if not isinstance(manifest, dict):
         raise ScenePackError("manifest root must be an object")
+    if manifest.get("formatVersion") == 2:
+        return _validate_v2_manifest(manifest)
     if set(manifest) != {"format", "formatVersion", "scene", "content"}:
         raise ScenePackError("manifest must contain only format, formatVersion, scene, and content")
     if manifest.get("format") != FORMAT or manifest.get("formatVersion") != VERSION:
@@ -169,6 +320,16 @@ def _validate_gltf_document(document: Any, path: str) -> None:
 
 def validate_asset_bytes(path: str, data: bytes) -> None:
     suffix = Path(path).suffix.lower()
+    if path in ("terrain/heightmap.png", "terrain/splatmap.png"):
+        if len(data) < 33 or data[:8] != b"\\x89PNG\\r\\n\\x1a\\n" or data[12:16] != b"IHDR":
+            raise ScenePackError(f"invalid terrain PNG header: {path}")
+        width, height = struct.unpack(">II", data[16:24])
+        bit_depth, color_type, compression, filtering, interlace = data[24:29]
+        expected_type = 0 if path.endswith("heightmap.png") else 2
+        if width not in (256, 512) or height != width:
+            raise ScenePackError(f"terrain PNG must be square 256x256 or 512x512: {path}")
+        if bit_depth != 8 or color_type != expected_type or compression != 0 or filtering != 0 or interlace != 0:
+            raise ScenePackError(f"terrain PNG must be 8-bit {'grayscale' if expected_type == 0 else 'RGB'}: {path}")
     if path.startswith("assets/environment/"):
         if suffix == ".png" and not data.startswith(b"\x89PNG\r\n\x1a\n"):
             raise ScenePackError(f"invalid PNG signature: {path}")
