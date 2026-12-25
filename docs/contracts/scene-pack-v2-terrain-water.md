@@ -40,6 +40,10 @@ The revision is not automatically published or made public. Review and
 publication remain separate administrative operations. A failed validation
 does not create a revision.
 
+For browser uploads, production deployment must include the exact Imago web
+origin in `INREALM_CORS_ORIGINS`. The API already permits the `X-API-Key`
+header and does not use cross-origin cookies.
+
 ## Revision representation
 
 The revision record stores a versioned envelope:
