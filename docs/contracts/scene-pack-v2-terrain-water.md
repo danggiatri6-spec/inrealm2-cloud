@@ -36,13 +36,31 @@ same compare-and-swap revision counter as the regular revision API. Additional
 files listed in `scene.json.assets` must first be uploaded using
 `PUT /api/v1/scenes/{scene_id}/assets/{asset_path}`.
 
-The revision is not automatically published or made public. Review and
-publication remain separate administrative operations. A failed validation
-does not create a revision.
+The upload creates a pending Revision only. `Scene.current_revision` tracks
+the latest uploaded revision; `Scene.approved_revision` tracks the version
+that SL region presence and public preview are allowed to serve. Uploading a
+new revision never changes the approved pointer. A published scene continues
+serving its previous approved revision until an InRealm administrator approves
+the new one.
+
+## InRealm moderation
+
+Production must configure a separate `INREALM_REVIEW_API_KEY` (at least 32
+characters). It is not an Owner API Key or the provisioning credential and
+must never be given to Imago clients.
+
+- `GET /api/v1/admin/scenes/pending-revisions` — list latest unreviewed revisions.
+- `POST /api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve` — approve the latest pending revision and advance `approved_revision`.
+- `POST /api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reject` — reject the latest pending revision; a non-empty reason is required and recorded.
+
+These endpoints use `X-InRealm-Review-Key`. Owner API requests cannot change
+`Scene.status`; only the review workflow can publish a Scene. A rejected
+revision is immutable and cannot be re-reviewed; the creator must upload a
+new revision. The review history is append-only.
 
 For browser uploads, production deployment must include the exact Imago web
-origin in `INREALM_CORS_ORIGINS`. The API already permits the `X-API-Key`
-header and does not use cross-origin cookies.
+origin in `INREALM_CORS_ORIGINS`. The API permits `X-API-Key` and
+`X-InRealm-Review-Key` headers and does not use cross-origin cookies.
 
 ## Revision representation
 
