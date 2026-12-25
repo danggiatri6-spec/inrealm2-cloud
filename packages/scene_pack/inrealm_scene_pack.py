@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import stat
 import struct
 import zipfile
