@@ -28,6 +28,10 @@ if APP_ENV == "production" and not REVIEW_API_KEY:
     raise RuntimeError("INREALM_REVIEW_API_KEY must be set in production")
 if APP_ENV == "production" and len(REVIEW_API_KEY) < 32:
     raise RuntimeError("INREALM_REVIEW_API_KEY must contain at least 32 characters")
+if REVIEW_API_KEY and (
+    REVIEW_API_KEY == PROVISIONING_KEY or REVIEW_API_KEY == OWNER_API_KEY
+):
+    raise RuntimeError("INREALM_REVIEW_API_KEY must be distinct from owner and provisioning credentials")
 
 REDIS_URL = os.getenv("INREALM_REDIS_URL")
 if APP_ENV == "production" and not REDIS_URL:
