@@ -101,8 +101,11 @@ def _validate_v2_water(water: Any) -> None:
         raise ScenePackError("water.lakes must be an array with at most 512 entries")
     lake_ids: set[str] = set()
     for lake in lakes:
-        if not isinstance(lake, dict) or set(lake) != {"id", "center", "radiusMeters", "elevationMeters", "rippleStrength"}:
-            raise ScenePackError("each lake must contain id, center, radiusMeters, elevationMeters, and rippleStrength")
+        required_lake_keys = {"id", "center", "radiusMeters", "elevationMeters", "rippleStrength"}
+        if (not isinstance(lake, dict) or not required_lake_keys.issubset(lake)
+                or set(lake) - (required_lake_keys | {"boundaryPoints"})):
+            raise ScenePackError("each lake must contain the required fields and optional boundaryPoints")
+
         lake_id = lake["id"]
         if not isinstance(lake_id, str) or not lake_id or len(lake_id) > 128 or lake_id in lake_ids:
             raise ScenePackError("lake ids must be unique non-empty strings")
@@ -115,6 +118,15 @@ def _validate_v2_water(water: Any) -> None:
         _finite_number(lake["radiusMeters"], "lake.radiusMeters", 0.1, 100000)
         _finite_number(lake["elevationMeters"], "lake.elevationMeters")
         _finite_number(lake["rippleStrength"], "lake.rippleStrength", 0, 1)
+        if "boundaryPoints" in lake:
+            boundary = lake["boundaryPoints"]
+            if not isinstance(boundary, list) or not 3 <= len(boundary) <= 256:
+                raise ScenePackError("lake.boundaryPoints must contain between 3 and 256 points")
+            for point in boundary:
+                if not isinstance(point, dict) or set(point) != {"x", "z"}:
+                    raise ScenePackError("lake boundary points must contain x and z")
+                _finite_number(point["x"], "lake.boundaryPoint.x")
+                _finite_number(point["z"], "lake.boundaryPoint.z")
 
     streams = water["streams"]
     if not isinstance(streams, list) or len(streams) > 512:
