@@ -75,6 +75,46 @@ def list_pending_revisions(
     return pending
 
 
+@router.get("/{scene_id}/revisions/{revision_number}/reviews", response_model=list[RevisionReviewOut])
+def get_revision_reviews(
+    scene_id: str,
+    revision_number: int,
+    _: None = Depends(require_reviewer),
+    db: Session = Depends(get_db),
+) -> list[RevisionReviewOut]:
+    scene = db.query(Scene).filter(Scene.id == scene_id).one_or_none()
+    if scene is None:
+        raise HTTPException(status_code=404, detail="Scene not found")
+    revision = (
+        db.query(SceneRevision)
+        .filter(SceneRevision.scene_id == scene_id, SceneRevision.revision_number == revision_number)
+        .one_or_none()
+    )
+    if revision is None:
+        raise HTTPException(status_code=404, detail="Scene revision not found")
+    rows = (
+        db.query(SceneRevisionReview)
+        .filter(
+            SceneRevisionReview.scene_id == scene_id,
+            SceneRevisionReview.revision_number == revision_number,
+        )
+        .order_by(SceneRevisionReview.id.asc())
+        .all()
+    )
+    return [
+        RevisionReviewOut(
+            scene_id=row.scene_id,
+            revision_number=row.revision_number,
+            decision=row.decision,
+            reason=row.reason,
+            approved_revision=scene.approved_revision,
+            scene_status=scene.status,
+            reviewed_at=row.reviewed_at,
+        )
+        for row in rows
+    ]
+
+
 @router.post("/{scene_id}/revisions/{revision_number}/approve", response_model=RevisionReviewOut)
 def approve_revision(
     scene_id: str,
