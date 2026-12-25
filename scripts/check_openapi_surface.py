@@ -165,7 +165,7 @@ def main() -> int:
         ("POST", "/api/v1/scenes"): {"401"},
         ("GET", "/api/v1/scenes"): {"401"},
         ("GET", "/api/v1/scenes/{scene_id}"): {"401", "404"},
-        ("PATCH", "/api/v1/scenes/{scene_id}"): {"401", "404"},
+        ("PATCH", "/api/v1/scenes/{scene_id}"): {"401", "403", "404"},
         ("POST", "/api/v1/scenes/{scene_id}/duplicate"): {"401", "404"},
         ("GET", "/api/v1/scenes/{scene_id}/assets"): {"401", "404"},
         ("POST", "/api/v1/scenes/{scene_id}/assets/integrity-audit"): {"401", "404", "429", "503"},
