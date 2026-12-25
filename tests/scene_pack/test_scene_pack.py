@@ -116,6 +116,63 @@ class ScenePackTests(unittest.TestCase):
         with self.assertRaises(ScenePackError):
             validate_asset_bytes("terrain/splatmap.png", png(0))
 
+    def test_v2_scene_json_archive_round_trip(self):
+        scene_document = {
+            "version": 2,
+            "terrain": {
+                "sizeMeters": 256,
+                "heightRangeMeters": [0, 80],
+                "heightmap": "terrain/heightmap.png",
+                "splatmap": "terrain/splatmap.png",
+                "resolution": 256,
+            },
+            "water": "water/water.json",
+            "environment": {
+                "skySource": "sl-native",
+                "weather": "clear",
+                "timeOfDay": 12,
+                "fogDensity": 0.1,
+            },
+        }
+        water_document = {
+            "ocean": {
+                "enabled": True, "levelMeters": 0,
+                "shallowColor": "#38c9c0", "deepColor": "#06466b",
+                "waveAmplitude": 0.4, "waveFrequency": 1.2, "horizonFog": True,
+            },
+            "lakes": [],
+            "streams": [],
+        }
+        manifest = {
+            "format": "inrealm-scene-pack",
+            "formatVersion": 2,
+            "scene": {"id": "scene_v2", "title": "Terrain World"},
+            "sceneDocument": scene_document,
+            "waterDocument": water_document,
+        }
+        png = lambda color: (
+            b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+            + struct.pack(">II", 256, 256) + bytes([8, color, 0, 0, 0]) + b"\x00\x00\x00\x00"
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "terrain").mkdir()
+            (root / "water").mkdir()
+            (root / "scene.json").write_text(json.dumps(scene_document))
+            (root / "water/water.json").write_text(json.dumps(water_document))
+            (root / "terrain/heightmap.png").write_bytes(png(0))
+            (root / "terrain/splatmap.png").write_bytes(png(2))
+            archive = root / "terrain-v2.inrealm"
+            export_pack(manifest, root, archive)
+            with zipfile.ZipFile(archive) as zipped:
+                self.assertIn("scene.json", zipped.namelist())
+                self.assertNotIn("manifest.json", zipped.namelist())
+            destination = root / "imported-v2"
+            imported = import_pack(archive, destination)
+            self.assertEqual(imported["formatVersion"], 2)
+            self.assertEqual(json.loads((destination / "water/water.json").read_text()), water_document)
+            self.assertTrue((destination / "terrain/heightmap.png").is_file())
+
     def test_rejects_parent_traversal(self):
         manifest = sample_manifest()
         manifest["content"]["models"][0]["asset"] = "../../outside.glb"
