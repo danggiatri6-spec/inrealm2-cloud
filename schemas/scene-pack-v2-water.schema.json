@@ -38,7 +38,18 @@
           },
           "radiusMeters": { "type": "number", "exclusiveMinimum": 0, "maximum": 100000 },
           "elevationMeters": { "type": "number" },
-          "rippleStrength": { "type": "number", "minimum": 0, "maximum": 1 }
+          "rippleStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+          "boundaryPoints": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 256,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["x", "z"],
+              "properties": { "x": { "type": "number" }, "z": { "type": "number" } }
+            }
+          }
         }
       }
     },
