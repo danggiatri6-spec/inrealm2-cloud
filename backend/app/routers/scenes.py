@@ -627,11 +627,10 @@ async def upload_terrain_water_revision(
     }
     try:
         from packages.scene_pack.inrealm_scene_pack import (
-            ScenePackError,
             validate_asset_bytes,
             validate_manifest,
         )
-        refs = validate_manifest(manifest)
+        validate_manifest(manifest)
         validate_asset_bytes("terrain/heightmap.png", height_bytes)
         validate_asset_bytes("terrain/splatmap.png", splat_bytes)
     except ImportError as exc:
