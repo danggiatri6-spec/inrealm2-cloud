@@ -148,6 +148,31 @@ OPENAPI_ERROR_RESPONSES = {
         422: "Manifest or referenced asset validation failed.",
         503: "Scene Pack validator or digest-lock service is unavailable.",
     },
+    ("POST", "/api/v1/scenes/{scene_id}/terrain-water"): {
+        401: "Owner authentication failed.",
+        404: "Scene not found.",
+        409: "Scene revision changed; reload and retry.",
+        413: "Terrain or water upload exceeds the configured size limit.",
+        422: "Scene Pack v2 documents or terrain maps are invalid.",
+        503: "Scene Pack validator or digest-lock service is unavailable.",
+    },
+    ("GET", "/api/v1/admin/scenes/pending-revisions"): {
+        401: "Invalid InRealm review credential.",
+        503: "InRealm scene review is not configured.",
+    },
+    ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/approve"): {
+        401: "Invalid InRealm review credential.",
+        404: "Scene or revision not found.",
+        409: "Only the latest pending revision can be approved.",
+        503: "InRealm scene review is not configured.",
+    },
+    ("POST", "/api/v1/admin/scenes/{scene_id}/revisions/{revision_number}/reject"): {
+        401: "Invalid InRealm review credential.",
+        404: "Scene or revision not found.",
+        409: "Only the latest pending revision can be rejected.",
+        422: "A rejection reason is required.",
+        503: "InRealm scene review is not configured.",
+    },
     ("GET", "/api/v1/scenes/{scene_id}/revisions"): {
         401: "Owner authentication failed.",
         404: "Scene not found.",
