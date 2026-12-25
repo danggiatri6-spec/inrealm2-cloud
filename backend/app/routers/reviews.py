@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import json
 from datetime import datetime, timezone
 from typing import Annotated
 
@@ -12,7 +13,6 @@ from ..config import REVIEW_API_KEY
 from ..database import get_db
 from ..models import Scene, SceneRevision, SceneRevisionReview
 from ..schemas import RevisionReviewIn, RevisionReviewOut
-from ..security import require_owner
 
 router = APIRouter(prefix="/api/v1/admin/scenes", tags=["scene moderation"])
 
@@ -69,7 +69,7 @@ def list_pending_revisions(
             "revision_number": revision_number,
             "current_approved_revision": scene.approved_revision,
             "created_at": revision.created_at,
-            "manifest": __import__("json").loads(revision.manifest_json),
+            "manifest": json.loads(revision.manifest_json),
         })
     return pending
 
