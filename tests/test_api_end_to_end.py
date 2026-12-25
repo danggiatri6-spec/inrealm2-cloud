@@ -222,7 +222,10 @@ class CloudApiEndToEndTests(unittest.TestCase):
 
         # A new upload advances the draft pointer but must not replace the live
         # approved revision until a separate InRealm admin approval occurs.
-        with patch("backend.app.storage.exists", return_value=True):
+        with patch("backend.app.storage.exists", return_value=True), patch(
+            "backend.app.storage.get_bytes",
+            side_effect=lambda digest: stored.get(digest),
+        ):
             second_revision = self.client.post(
                 f"/api/v1/scenes/{scene_id}/revisions",
                 headers=owner_headers,
