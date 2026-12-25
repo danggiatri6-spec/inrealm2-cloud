@@ -241,6 +241,7 @@ app.add_middleware(
         "X-API-Key",
         "X-InRealm-Gateway",
         "X-InRealm-Provisioning-Key",
+        "X-InRealm-Review-Key",
     ],
 )
 
