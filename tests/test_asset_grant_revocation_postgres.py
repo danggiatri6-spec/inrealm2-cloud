@@ -51,6 +51,7 @@ class PostgreSQLGatewayRevocationTests(unittest.TestCase):
                     visibility="unlisted",
                     status="published",
                     current_revision=revision_number,
+                    approved_revision=revision_number,
                 ))
                 setup.add(GatewayCredential(
                     id=gateway_id,
