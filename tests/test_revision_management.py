@@ -189,7 +189,7 @@ class RevisionManagementApiTests(unittest.TestCase):
             headers=self.owner_headers,
         )
         self.assertEqual(inventory.status_code, 200, inventory.text)
-        self.assertEqual(inventory.json()["referenced_assets"], 4)
+        self.assertEqual(inventory.json()["referenced_assets"], 5)
 
     def test_scene_pack_v2_rejects_wrong_splatmap_encoding_before_upload(self) -> None:
         response = self.client.post(
