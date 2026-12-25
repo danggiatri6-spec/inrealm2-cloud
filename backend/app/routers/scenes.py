@@ -56,6 +56,7 @@ def _scene_out(s: Scene) -> SceneOut:
         visibility=s.visibility,
         status=s.status,
         current_revision=s.current_revision,
+        approved_revision=s.approved_revision,
         source_scene_id=s.source_scene_id,
         created_at=s.created_at,
         updated_at=s.updated_at,
@@ -120,7 +121,7 @@ def update_scene(
     if body.visibility is not None:
         scene.visibility = body.visibility
     if body.status is not None:
-        scene.status = body.status
+        raise HTTPException(status_code=403, detail="Only InRealm administrators can approve or unpublish a Scene")
     scene.updated_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(scene)
