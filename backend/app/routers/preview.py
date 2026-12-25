@@ -51,8 +51,12 @@ def preview_bootstrap(ticket: str, db: Session = Depends(get_db)) -> PreviewBoot
     # Re-check current publication and visibility when it is redeemed so an
     # owner can immediately withdraw visitor access by unpublishing or making
     # the Scene private.
-    if scene.status != "published" or scene.visibility not in {"unlisted", "public"}:
-        raise HTTPException(status_code=404, detail="Scene is not available for visitor preview")
+    if (scene.status != "published" or scene.visibility not in {"unlisted", "public"}
+            or scene.approved_revision != pt.revision_number):
+        # Approval may have moved after the presence ticket was issued. A ticket
+        # is bound to one immutable revision, which must still be the approved
+        # live revision when the ticket is redeemed.
+        raise HTTPException(status_code=404, detail="Scene revision is no longer approved for visitor preview")
     rev = (
         db.query(SceneRevision)
         .filter(
@@ -149,6 +153,7 @@ def deliver_asset(grant: str, db: Session = Depends(get_db)) -> Response:
             SceneRevision.revision_number == row.revision_number,
             Scene.status == "published",
             Scene.visibility.in_({"unlisted", "public"}),
+            Scene.approved_revision == row.revision_number,
             RevisionAsset.asset_path == row.asset_path,
             RevisionAsset.sha256 == row.sha256,
         )
